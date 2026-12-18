@@ -13,8 +13,14 @@
   },
   "dependencies": {
     "@xyflow/react": "^13.1.0",
+    "katex": "^0.19.1",
+    "mermaid": "^13.0.0",
     "react": "^19.3.1",
-    "react-dom": "^19.3.1"
+    "react-dom": "^19.3.1",
+    "react-markdown": "^10.1.0",
+    "rehype-katex": "^7.0.1",
+    "remark-gfm": "^4.0.1",
+    "remark-math": "^6.0.0"
   },
   "devDependencies": {
     "@tailwindcss/vite": "^4.3.5",
@@ -27,5 +33,8 @@
     "typescript": "~7.0.2",
     "vite": "^8.4.3",
     "vitest": "^5.1.2"
+  },
+  "overrides": {
+    "katex": "$katex"
   }
 }

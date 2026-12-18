@@ -47,6 +47,7 @@ export function systemFor(spec: AgentSpec): string {
       spec.skills.map((s) => `- ${s.name}: ${s.description}`).join('\n'),
     )
   }
+  if (spec.formatting) parts.push(spec.formatting)
   return parts.filter(Boolean).join('\n\n')
 }
 

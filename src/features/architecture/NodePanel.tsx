@@ -123,6 +123,15 @@ export function NodePanel({ arch, node }: { arch: Architecture; node: GNode }) {
         </Field>
       )}
 
+      {node.kind === 'orch' && (
+        <label className="flex items-start gap-2 text-sm">
+          <input type="checkbox" className="mt-1" checked={node.formatHint !== false} onChange={(e) => set({ formatHint: e.target.checked })} />
+          <span>Ask for formatted replies
+            <span className="block text-xs text-zinc-500">Adds a short paragraph to the system prompt about Markdown, LaTeX maths and mermaid diagrams, which the chat can display. You can see it in the inspector.</span>
+          </span>
+        </label>
+      )}
+
       {isHost && <MemoryLimits node={node} set={set} />}
 
       {node.kind === 'skill' && (

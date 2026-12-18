@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { liveStatus } from '../../engine/tracing/live'
 import type { Turn } from '../../engine/tracing/model'
+import { Markdown } from '../../shared/markdown/Markdown'
 import { DoneSteps, StepList, useElapsed } from './Steps'
 import type { Pending } from './useSession'
 
@@ -46,14 +47,17 @@ export function ChatPanel({ turns, busy, pending, onStop, selected, ready, onSen
             </div>
             {t.steps && t.steps.length > 0 && <DoneSteps steps={t.steps} durationMs={t.durationMs} />}
             <div className="flex">
-              <button onClick={() => onSelect(t.id)}
-                className={`max-w-[85%] whitespace-pre-wrap rounded-2xl rounded-bl-md border px-4 py-2 text-left text-sm ${
+              {/* A div, not a button: the answer can contain links, diagrams and text to copy. */}
+              <div onClick={(e) => { if (!window.getSelection()?.toString() && !(e.target as HTMLElement).closest('a,button')) onSelect(t.id) }}
+                className={`max-w-[85%] ${/```mermaid|\n\|.*\|/.test(t.output) ? 'w-[85%]' : ''} cursor-pointer rounded-2xl rounded-bl-md border px-4 py-2 text-left text-sm ${
                   selected === t.id ? 'border-indigo-500 bg-indigo-50 dark:bg-indigo-950/40' : 'border-zinc-200 bg-zinc-50 dark:border-zinc-800 dark:bg-zinc-900'}`}>
-                {t.output || <span className="text-zinc-500">(no text answer)</span>}
+                {t.output ? <Markdown text={t.output} /> : <span className="text-zinc-500">(no text answer)</span>}
                 {t.error && <div className="mt-1 text-xs text-red-600 dark:text-red-400">{t.error}</div>}
                 {t.warnings.map((w) => <div key={w} className="mt-1 text-xs text-amber-700 dark:text-amber-400">{w}</div>)}
-                <div className="mt-1 text-[11px] text-zinc-500">{t.calls.length} API call{t.calls.length === 1 ? '' : 's'} · {(t.durationMs / 1000).toFixed(1)} s · click to inspect</div>
-              </button>
+                <button type="button" onClick={() => onSelect(t.id)} className="mt-1 text-[11px] text-zinc-500 hover:underline">
+                  {t.calls.length} API call{t.calls.length === 1 ? '' : 's'} · {(t.durationMs / 1000).toFixed(1)} s · {selected === t.id ? 'inspecting' : 'click to inspect'}
+                </button>
+              </div>
             </div>
           </div>
         ))}
@@ -88,8 +92,8 @@ function Live({ pending, onStop }: { pending: Pending; onStop: () => void }) {
         </div>
         {live.steps.length > 0 && <div className="rounded-xl border border-zinc-200 p-2 dark:border-zinc-800"><StepList steps={live.steps} live /></div>}
         {live.draft && (
-          <div className="whitespace-pre-wrap rounded-2xl rounded-bl-md border border-zinc-200 bg-zinc-50 px-4 py-2 text-sm dark:border-zinc-800 dark:bg-zinc-900">
-            {live.draft}<span className="ml-0.5 inline-block h-4 w-1.5 translate-y-0.5 animate-pulse bg-zinc-400" />
+          <div className={`${/```mermaid/.test(live.draft) ? 'w-full' : ''} rounded-2xl rounded-bl-md border border-zinc-200 bg-zinc-50 px-4 py-2 text-sm dark:border-zinc-800 dark:bg-zinc-900`}>
+            <Markdown text={live.draft} streaming /><span className="ml-0.5 inline-block h-4 w-1.5 translate-y-0.5 animate-pulse bg-zinc-400" />
           </div>
         )}
       </div>

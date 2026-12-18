@@ -318,6 +318,12 @@ How it works: `callModel` streams when the app is watching (`stream: true`; Open
 
 Thinking text: a **Show thinking** switch on the Connection tab (on by default) works the same for every provider; whether thinking appears depends on the provider and model, so the user tries it. When on, the Anthropic format also sends `thinking.display: "summarized"` (recent Claude models hide thinking otherwise; on Claude Opus 4.7/4.8 this also turns adaptive thinking on), and the OpenAI format shows whatever reasoning comes back. When off, thinking is neither requested nor shown in the chat; the inspector still shows anything returned.
 
+### Formatted answers (built)
+
+Answers in the chat are rendered as Markdown (`src/shared/markdown/Markdown.tsx`): GitHub-flavoured Markdown (tables, task lists, code blocks), LaTeX maths with KaTeX (`$…$`, `$$…$$`, and `\(…\)` / `\[…\]`, which are converted), and mermaid diagrams from ```` ```mermaid ```` blocks. Mermaid is large, so it loads only when the first diagram appears; diagrams are drawn once the answer has finished streaming, follow light and dark mode, and have a "Show mermaid source" link. Raw HTML in an answer is shown as text, never run, and mermaid runs in strict mode, so an answer cannot run code on the page (where the API key lives).
+
+The orchestrator node has **Ask for formatted replies** (on by default). It adds a short paragraph to the orchestrator's system prompt about Markdown, LaTeX and mermaid; it is visible in the inspector like the rest of the prompt. Sub-agents do not get it, because only the orchestrator talks to the user.
+
 ---
 
 ## 10. Deployment

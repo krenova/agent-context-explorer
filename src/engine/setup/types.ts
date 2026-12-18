@@ -69,6 +69,8 @@ export interface GNode {
   onFail?: HookOnFail
   /** Judge model; empty means the same model as the agent. */
   judgeModel?: string
+  /** Orchestrator: add formatting instructions (Markdown, LaTeX, mermaid) to its system prompt. Default on. */
+  formatHint?: boolean
 }
 
 export const HOST_KINDS: NodeKind[] = ['orch', 'agent']
@@ -87,6 +89,8 @@ export interface AgentSpec {
   toolName: string
   description: string
   instructions: string
+  /** Formatting instructions added after the instructions (the chat renders Markdown, LaTeX and mermaid). */
+  formatting?: string
   memory: MemorySettings
   limits: LimitSettings
   skills: SkillSpec[]
@@ -98,3 +102,10 @@ export interface AgentSpec {
   hooks: HookSpec[]
   subagents: AgentSpec[]
 }
+
+/** Added to the orchestrator's system prompt so its answers use what the chat can display. */
+export const FORMAT_HINT =
+  'Formatting: the chat shows your replies as Markdown. Use headings, lists, tables and code blocks where they help. ' +
+  'Write maths in LaTeX: $...$ inline and $$...$$ on its own lines. ' +
+  'For a diagram, write a fenced code block with the language "mermaid" (for example a flowchart or sequence diagram). ' +
+  'Keep simple answers short and plain.'

@@ -1,5 +1,5 @@
 import { BUILTIN_TOOLS } from '../tools/registry'
-import { DEFAULT_LIMITS, DEFAULT_MEMORY, DEFAULT_RETRIES, HOST_KINDS, type AgentSpec, type GNode } from './types'
+import { DEFAULT_LIMITS, DEFAULT_MEMORY, DEFAULT_RETRIES, FORMAT_HINT, HOST_KINDS, type AgentSpec, type GNode } from './types'
 
 export const slug = (s: string) => s.toLowerCase().replace(/[^a-z0-9]+/g, '_').replace(/^_+|_+$/g, '') || 'agent'
 
@@ -23,6 +23,7 @@ export function specFromGraph(nodes: GNode[]): AgentSpec | null {
       toolName: n.kind === 'orch' ? 'orchestrator' : unique(slug(n.title), n.id),
       description: n.desc,
       instructions: n.body ?? '',
+      ...(n.kind === 'orch' && n.formatHint !== false ? { formatting: FORMAT_HINT } : {}),
       memory: { ...DEFAULT_MEMORY, ...n.memory },
       limits: { ...DEFAULT_LIMITS, ...n.limits },
       skills: kids.filter((k) => k.kind === 'skill').map((k) => ({ name: slug(k.title), description: k.desc, body: k.body ?? '' })),
