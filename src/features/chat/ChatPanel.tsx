@@ -21,7 +21,7 @@ export function ChatPanel({ turns, busy, selected, ready, onSend, onSelect }: Pr
   }
 
   return (
-    <section className="card flex min-h-0 flex-1 flex-col">
+    <section className="card flex min-h-0 min-w-72 flex-1 flex-col">
       <div className="flex-1 space-y-4 overflow-y-auto p-5">
         {turns.length === 0 && (
           <p className="text-sm text-zinc-500">

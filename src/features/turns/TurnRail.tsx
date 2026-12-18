@@ -4,14 +4,15 @@ interface Props {
   turns: Turn[]
   selected: number | null
   inspectorOpen: boolean
+  width: number
   onSelect: (id: number) => void
   onReset: () => void
 }
 
-export function TurnRail({ turns, selected, inspectorOpen, onSelect, onReset }: Props) {
+export function TurnRail({ turns, selected, inspectorOpen, width, onSelect, onReset }: Props) {
   const tokens = (t: Turn) => t.calls.reduce((n, c) => n + (c.response ? c.response.usage.inputTokens + c.response.usage.outputTokens : 0), 0)
   return (
-    <aside className="card flex w-44 shrink-0 flex-col gap-2 p-3">
+    <aside className="card flex shrink-0 flex-col gap-2 overflow-hidden p-3" style={{ width }}>
       <div className="label">Turns</div>
       <div className="flex-1 space-y-2 overflow-y-auto">
         {turns.length === 0 && <p className="text-xs text-zinc-500">No turns yet.</p>}

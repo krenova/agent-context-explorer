@@ -301,6 +301,7 @@ The frontend is the current prototype ported to React components:
   palette, node panel with memory, limits, retries and hooks).
 - **Connections:** a new **Connections** panel holds the provider, key and model settings, with a
   connection test and an MCP test. A first version is built.
+- **Resizable panels:** drag the bars between the chat, the inspector and the turn list to resize them (the chat takes the remaining space). Double-click a bar to reset it, or focus it and use the arrow keys. Widths are remembered in `localStorage`.
 - **Preferences:** theme, text size and accent, saved in `localStorage`.
 
 ---

@@ -28,7 +28,7 @@ function Row({ title, field, tokens, isNew, kind, open, onClick }: {
   )
 }
 
-export function Inspector({ turn, onClose }: { turn: Turn; onClose: () => void }) {
+export function Inspector({ turn, width, onClose }: { turn: Turn; width: number; onClose: () => void }) {
   const [callIdx, setCallIdx] = useState(0)
   const [openIds, setOpenIds] = useState<Set<string>>(new Set())
   const toggle = (id: string) => setOpenIds((s) => { const n = new Set(s); if (n.has(id)) n.delete(id); else n.add(id); return n })
@@ -39,7 +39,7 @@ export function Inspector({ turn, onClose }: { turn: Turn; onClose: () => void }
   const raw = call ? rawViews(call) : []
 
   return (
-    <section className="card flex min-h-0 w-[26rem] shrink-0 flex-col xl:w-[34rem]">
+    <section className="card flex min-h-0 shrink-0 flex-col" style={{ width }}>
       <div className="flex items-center justify-between border-b border-zinc-100 px-4 py-3 dark:border-zinc-800">
         <div>
           <div className="label">Context inspector</div>

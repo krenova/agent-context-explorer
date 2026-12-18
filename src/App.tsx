@@ -6,6 +6,8 @@ import { useConnection } from './features/connections/useConnection'
 import { Inspector } from './features/inspector/Inspector'
 import { ThemeToggle } from './features/settings/ThemeToggle'
 import { TurnRail } from './features/turns/TurnRail'
+import { ResizeHandle } from './shared/ResizeHandle'
+import { usePanelWidth } from './shared/usePanelWidth'
 
 type Tab = 'chat' | 'connection'
 
@@ -15,6 +17,8 @@ export default function App() {
   const session = useSession(conn.s)
   const [selected, setSelected] = useState<number | null>(null)
   const [open, setOpen] = useState(false)
+  const inspectorW = usePanelWidth('ace-w-inspector', 520, 320, 1000)
+  const railW = usePanelWidth('ace-w-rail', 176, 130, 420)
 
   const ready = !!conn.s.apiKey && !!conn.s.model
   const last = session.turns.at(-1)
@@ -24,7 +28,6 @@ export default function App() {
     if (selected === id && open) setOpen(false)
     else { setSelected(id); setOpen(true) }
   }
-  const send = async (text: string) => { await session.send(text); setOpen(true); setSelected(null) }
 
   return (
     <div className="mx-auto flex h-screen max-w-[110rem] flex-col gap-4 px-6 py-6">
@@ -46,9 +49,15 @@ export default function App() {
 
       <div hidden={tab !== 'chat'} className="flex min-h-0 flex-1 gap-4">
         <ChatPanel turns={session.turns} busy={session.busy} selected={current?.id ?? null} ready={ready}
-          onSend={send} onSelect={select} />
-        {open && current && <Inspector key={current.id} turn={current} onClose={() => setOpen(false)} />}
-        <TurnRail turns={session.turns} selected={current?.id ?? null} inspectorOpen={open}
+          onSend={session.send} onSelect={select} />
+        {open && current && (
+          <>
+            <ResizeHandle label="Resize the context inspector" width={inspectorW.width} onResize={inspectorW.setWidth} onReset={inspectorW.reset} />
+            <Inspector key={current.id} turn={current} width={inspectorW.width} onClose={() => setOpen(false)} />
+          </>
+        )}
+        <ResizeHandle label="Resize the turn list" width={railW.width} onResize={railW.setWidth} onReset={railW.reset} />
+        <TurnRail turns={session.turns} selected={current?.id ?? null} inspectorOpen={open} width={railW.width}
           onSelect={select} onReset={() => { session.reset(); setSelected(null); setOpen(false) }} />
       </div>
       <div hidden={tab !== 'connection'} className="min-h-0 flex-1 overflow-y-auto">
