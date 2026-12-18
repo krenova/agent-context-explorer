@@ -3,7 +3,7 @@ import { runLoop } from '../../engine/loop'
 import { McpClient, type McpExchange, type McpTool } from '../../engine/mcp/client'
 import { PRESETS, type CallRecord } from '../../engine/providers'
 import { calculator } from '../../engine/tools/calculator'
-import { useConnection } from './useConnection'
+import { toModelSettings, useConnection } from './useConnection'
 
 const MCP_PRESETS = [
   { label: 'Star Wars (swapi.build)', url: 'https://swapi.build/mcp' },
@@ -23,7 +23,8 @@ export function ConnectionsPage() {
     setBusy(true); setCalls([]); setSummary('')
     try {
       const r = await runLoop({
-        conn: { protocol: s.protocol, baseUrl: s.baseUrl, apiKey: s.apiKey },
+        conn: { protocol: s.protocol, baseUrl: s.baseUrl, apiKey: s.apiKey, headerStyle: s.headerStyle, effortParam: s.effortParam },
+        settings: toModelSettings(s),
         model: s.model,
         system: 'You are a connection test. Answer in one short sentence.',
         history: [],
@@ -69,6 +70,51 @@ export function ConnectionsPage() {
               value={s.apiKey} onChange={(e) => set({ apiKey: e.target.value })} />
           </label>
         </div>
+        <div className="label">Generation settings</div>
+        <div className="grid gap-3 sm:grid-cols-3">
+          <label className="grid gap-1 text-sm">Max tokens
+            <input className="field font-mono" inputMode="numeric" placeholder={s.protocol === 'anthropic-messages' ? 'default 4096' : 'provider default'}
+              value={s.maxTokens} onChange={(e) => set({ maxTokens: e.target.value.replace(/\D/g, '') })} />
+          </label>
+          <label className="grid gap-1 text-sm">Thinking
+            <select className="field" value={s.thinking} disabled={s.protocol !== 'anthropic-messages'}
+              onChange={(e) => set({ thinking: e.target.value as typeof s.thinking })}>
+              <option value="">Provider default</option>
+              <option value="adaptive">adaptive</option>
+              <option value="enabled">enabled</option>
+              <option value="disabled">disabled</option>
+            </select>
+          </label>
+          <label className="grid gap-1 text-sm">Effort
+            <select className="field" value={s.effort} onChange={(e) => set({ effort: e.target.value as typeof s.effort })}>
+              <option value="">Provider default</option>
+              <option value="low">low</option>
+              <option value="medium">medium</option>
+              <option value="high">high</option>
+              <option value="max">max</option>
+            </select>
+          </label>
+        </div>
+        <p className="text-xs text-zinc-500">
+          Thinking applies to the Anthropic format (sent as <code>thinking</code>); effort is sent as <code>output_config.effort</code>
+          (Anthropic format) or <code>reasoning_effort</code> (OpenAI format). MiniMax M4 cannot switch thinking off: lower the effort instead.
+        </p>
+        {s.protocol === 'anthropic-messages' && (
+          <label className="grid gap-1 text-sm">Headers (advanced)
+            <select className="field" value={s.headerStyle} onChange={(e) => set({ headerStyle: e.target.value as typeof s.headerStyle })}>
+              <option value="standard">Standard: x-api-key + anthropic-version (Anthropic)</option>
+              <option value="bearer">Bearer only: Authorization header (MiniMax)</option>
+            </select>
+          </label>
+        )}
+        {s.protocol === 'openai-chat' && (
+          <label className="grid gap-1 text-sm">Effort is sent as (advanced)
+            <select className="field" value={s.effortParam} onChange={(e) => set({ effortParam: e.target.value as typeof s.effortParam })}>
+              <option value="reasoning_effort">reasoning_effort (OpenAI, MiniMax)</option>
+              <option value="reasoning">reasoning.effort (OpenRouter)</option>
+            </select>
+          </label>
+        )}
         <label className="flex items-center gap-2 text-sm text-zinc-600 dark:text-zinc-400">
           <input type="checkbox" checked={s.rememberKey} onChange={(e) => set({ rememberKey: e.target.checked })} />
           Remember the key on this device (otherwise it is forgotten when the tab closes)

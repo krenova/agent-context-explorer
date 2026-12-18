@@ -31,7 +31,7 @@ export async function send(wire: WireRequest, signal?: AbortSignal, fetchImpl: t
     if ((e as Error).name === 'AbortError') throw e
     // The browser hides the reason, but on a web page this is almost always CORS or a wrong URL.
     throw new CallError('network',
-      'The request did not reach the provider. Check the base URL; if it is right, this provider probably does not allow calls from a web page (CORS).')
+      'The request did not reach the provider. Check the base URL. If it is right, the provider is blocking calls from a web page (CORS), often because of a header it does not allow. Try the other format for this provider, or a proxy.')
   }
   const text = await res.text()
   let json: unknown = text

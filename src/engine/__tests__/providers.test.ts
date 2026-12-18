@@ -36,7 +36,7 @@ describe('openai-chat adapter', () => {
     expect(JSON.stringify(rec)).not.toContain('sk-secret')
     expect(rec.response?.finishReason).toBe('tool_calls')
     expect(rec.response?.parts).toEqual([
-      { type: 'thinking', text: 'need math' },
+      { type: 'thinking', text: 'need math', field: 'reasoning_content' },
       { type: 'tool_call', id: 'c1', name: 'calculator', args: { expression: '2+3' }, rawArgs: '{"expression":"2+3"}' },
     ])
     expect(rec.response?.usage).toEqual({ inputTokens: 50, outputTokens: 9 })
@@ -66,6 +66,70 @@ describe('anthropic-messages adapter', () => {
     expect(seen[0].body).toMatchObject({ model: 'x', max_tokens: 4096, system: 'sys' })
     expect(rec.wire.headers['x-api-key']).toBe('•••')
     expect(rec.response?.finishReason).toBe('stop')
+  })
+})
+
+describe('MiniMax and generation settings', () => {
+  const mm: Connection = { protocol: 'anthropic-messages', baseUrl: 'https://api.minimax.io/anthropic', apiKey: 'mm-secret', headerStyle: 'bearer' }
+  const ok = () => ({ body: { stop_reason: 'end_turn', content: [{ type: 'text', text: 'hi' }] } })
+  const msgs = [{ role: 'user' as const, parts: [{ type: 'text' as const, text: 'hi' }] }]
+
+  it('bearer style sends only content-type and Authorization (the only headers MiniMax allows from a web page)', async () => {
+    const { f, seen } = fakeFetch([ok])
+    const rec = await callModel(mm, { model: 'MiniMax-M4', messages: msgs }, { fetchImpl: f })
+    expect(Object.keys(seen[0].headers).sort()).toEqual(['authorization', 'content-type'])
+    expect(seen[0].headers.authorization).toBe('Bearer mm-secret')
+    expect(rec.wire.headers.authorization).toBe('Bearer •••')
+    expect(JSON.stringify(rec)).not.toContain('mm-secret')
+  })
+
+  it('sends max_tokens, thinking and effort only when set (Anthropic format)', async () => {
+    const { f, seen } = fakeFetch([ok, ok])
+    await callModel(mm, { model: 'm', messages: msgs, settings: { maxTokens: 2048, thinking: 'adaptive', effort: 'low' } }, { fetchImpl: f })
+    expect(seen[0].body).toMatchObject({ max_tokens: 2048, thinking: { type: 'adaptive' }, output_config: { effort: 'low' } })
+    await callModel(mm, { model: 'm', messages: msgs }, { fetchImpl: f })
+    expect(seen[1].body.thinking).toBeUndefined()
+    expect(seen[1].body.output_config).toBeUndefined()
+    expect(seen[1].body.max_tokens).toBe(4096)
+  })
+
+  it('sends reasoning_effort and max_tokens (OpenAI format)', async () => {
+    const { f, seen } = fakeFetch([() => ({ body: { choices: [{ finish_reason: 'stop', message: { content: 'hi' } }] } })])
+    await callModel(oai, { model: 'm', messages: msgs, settings: { maxTokens: 500, effort: 'high' } }, { fetchImpl: f })
+    expect(seen[0].body).toMatchObject({ max_tokens: 500, reasoning_effort: 'high' })
+  })
+
+  it('the loop passes settings to every call', async () => {
+    const { f, seen } = fakeFetch([ok])
+    await runLoop({ conn: mm, model: 'm', history: [], userText: 'x', settings: { thinking: 'enabled' }, fetchImpl: f })
+    expect(seen[0].body.thinking).toEqual({ type: 'enabled' })
+  })
+})
+
+describe('OpenRouter', () => {
+  const or: Connection = { protocol: 'openai-chat', baseUrl: 'https://openrouter.ai/api/v1', apiKey: 'or-secret', effortParam: 'reasoning' }
+  const msgs = [{ role: 'user' as const, parts: [{ type: 'text' as const, text: 'hi' }] }]
+
+  it('sends effort as reasoning.effort', async () => {
+    const { f, seen } = fakeFetch([() => ({ body: { choices: [{ finish_reason: 'stop', message: { content: 'hi' } }] } })])
+    await callModel(or, { model: 'openai/gpt-4.1-mini', messages: msgs, settings: { effort: 'max' } }, { fetchImpl: f })
+    expect(seen[0].url).toBe('https://openrouter.ai/api/v1/chat/completions')
+    expect(seen[0].body.reasoning).toEqual({ effort: 'max' })
+    expect(seen[0].body.reasoning_effort).toBeUndefined()
+  })
+
+  it('reads reasoning and sends reasoning_details back unchanged with tool calls', async () => {
+    const details = [{ type: 'reasoning.text', text: 'think', format: 'x' }]
+    const { f, seen } = fakeFetch([
+      () => ({ body: { choices: [{ finish_reason: 'tool_calls', message: { content: null, reasoning: 'think', reasoning_details: details,
+        tool_calls: [{ id: 'c1', type: 'function', function: { name: 'calculator', arguments: '{"expression":"1+1"}' } }] } }] } }),
+      () => ({ body: { choices: [{ finish_reason: 'stop', message: { content: '2' } }] } }),
+    ])
+    const r = await runLoop({ conn: or, model: 'm', history: [], userText: 'x', tools: [calculator], fetchImpl: f })
+    expect(r.calls[0].response?.parts[0]).toMatchObject({ type: 'thinking', text: 'think', field: 'reasoning' })
+    const assistant = seen[1].body.messages[1]
+    expect(assistant.reasoning_details).toEqual(details)
+    expect(assistant.reasoning_content).toBeUndefined()
   })
 })
 

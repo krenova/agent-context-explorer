@@ -1,4 +1,4 @@
-import type { Protocol } from './types'
+import type { EffortParam, HeaderStyle, Protocol } from './types'
 
 export interface ProviderPreset {
   id: string
@@ -7,6 +7,8 @@ export interface ProviderPreset {
   baseUrl: string
   models: string[]
   keyHint: string
+  headerStyle?: HeaderStyle
+  effortParam?: EffortParam
   note?: string
 }
 
@@ -28,7 +30,14 @@ export const PRESETS: ProviderPreset[] = [
   {
     id: 'minimax-anthropic', label: 'MiniMax (Anthropic format)', protocol: 'anthropic-messages',
     baseUrl: 'https://api.minimax.io/anthropic', models: ['MiniMax-M4', 'MiniMax-M4-Highspeed'], keyHint: 'MiniMax API key',
-    note: 'Thinking blocks are kept in the history, as MiniMax requires.',
+    headerStyle: 'bearer',
+    note: 'MiniMax only lets a web page send an Authorization header, so this preset sends the key as a Bearer token. Thinking blocks are kept in the history, as MiniMax requires.',
+  },
+  {
+    id: 'openrouter', label: 'OpenRouter', protocol: 'openai-chat',
+    baseUrl: 'https://openrouter.ai/api/v1', models: ['openai/gpt-4.1-mini', 'anthropic/claude-sonnet-5-5'], keyHint: 'sk-or-...',
+    effortParam: 'reasoning',
+    note: 'One key for many providers. Model names look like provider/model (see openrouter.ai/models). Effort is sent as reasoning.effort, and reasoning_details are sent back with tool calls.',
   },
   {
     id: 'custom', label: 'Custom (any compatible endpoint)', protocol: 'openai-chat',

@@ -1,6 +1,6 @@
 // The smallest useful agent loop: call the model, run any tool calls, send the results back,
 // repeat until the model stops or a limit is hit. Every API call is recorded.
-import { callModel, type CallRecord, type Connection, type Message, type ModelRequest, type ToolDef } from './providers'
+import { callModel, type CallRecord, type Connection, type Message, type ModelRequest, type ModelSettings, type ToolDef } from './providers'
 
 export interface LoopTool extends ToolDef {
   run(args: Record<string, unknown>): Promise<string>
@@ -20,6 +20,7 @@ export async function runLoop(opts: {
   history: Message[]
   userText: string
   tools?: LoopTool[]
+  settings?: ModelSettings
   maxApiCalls?: number
   fetchImpl?: typeof fetch
   signal?: AbortSignal
@@ -32,6 +33,7 @@ export async function runLoop(opts: {
     const req: ModelRequest = {
       model: opts.model, system: opts.system, messages: [...messages],
       tools: tools.map(({ name, description, parameters }) => ({ name, description, parameters })),
+      settings: opts.settings,
     }
     const rec = await callModel(opts.conn, req, { fetchImpl: opts.fetchImpl, signal: opts.signal })
     calls.push(rec)

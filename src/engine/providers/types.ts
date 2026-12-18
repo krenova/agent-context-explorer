@@ -12,6 +12,10 @@ export interface ThinkingPart {
   text: string
   /** Anthropic signature; must be sent back unchanged with tool use. */
   signature?: string
+  /** OpenAI format: where the reasoning came from, so it can be sent back the same way. */
+  field?: 'reasoning_content' | 'reasoning'
+  /** OpenRouter: `reasoning_details` exactly as received; must be sent back unchanged with tool calls. */
+  details?: unknown[]
 }
 export interface ToolCallPart {
   type: 'tool_call'
@@ -39,9 +43,16 @@ export interface ToolDef {
   parameters: Record<string, unknown>
 }
 
+export type ThinkingMode = 'adaptive' | 'enabled' | 'disabled'
+export type Effort = 'low' | 'medium' | 'high' | 'max'
+
 export interface ModelSettings {
   maxTokens?: number
   temperature?: number
+  /** Anthropic format: `thinking.type` (MiniMax: adaptive, enabled or disabled). Omitted = provider default. */
+  thinking?: ThinkingMode
+  /** Anthropic format: `output_config.effort`. OpenAI format: `reasoning_effort`. Omitted = provider default. */
+  effort?: Effort
 }
 
 export interface ModelRequest {
@@ -74,11 +85,24 @@ export interface WireRequest {
   body: Record<string, unknown>
 }
 
+/**
+ * Which headers the Anthropic format sends.
+ * - standard: x-api-key + anthropic-version (+ the browser-access header). What Anthropic wants.
+ * - bearer: only content-type and Authorization: Bearer. Needed for MiniMax, whose CORS rules
+ *   let a web page send nothing else.
+ */
+export type HeaderStyle = 'standard' | 'bearer'
+
+/** How the OpenAI format asks for a reasoning level: `reasoning_effort: "high"` (OpenAI, MiniMax) or `reasoning: {effort: "high"}` (OpenRouter). */
+export type EffortParam = 'reasoning_effort' | 'reasoning'
+
 export interface Connection {
   protocol: Protocol
   /** e.g. https://api.openai.com/v1 or https://api.anthropic.com */
   baseUrl: string
   apiKey: string
+  headerStyle?: HeaderStyle
+  effortParam?: EffortParam
 }
 
 export interface ProtocolAdapter {

@@ -41,17 +41,19 @@ function toWire(conn: Connection, req: ModelRequest): WireRequest {
     body.tools = req.tools.map((t) => ({ name: t.name, description: t.description, input_schema: t.parameters }))
   }
   if (req.settings?.temperature != null) body.temperature = req.settings.temperature
-  return {
-    url: joinUrl(conn.baseUrl, '/v1/messages'),
-    headers: {
-      'content-type': 'application/json',
-      'x-api-key': conn.apiKey,
-      'anthropic-version': ANTHROPIC_VERSION,
-      // Required by Anthropic for calls made straight from a web page (the key is the user's own).
-      'anthropic-dangerous-direct-browser-access': 'true',
-    },
-    body,
-  }
+  if (req.settings?.thinking) body.thinking = { type: req.settings.thinking }
+  if (req.settings?.effort) body.output_config = { effort: req.settings.effort }
+  const headers: Record<string, string> =
+    conn.headerStyle === 'bearer'
+      ? { 'content-type': 'application/json', authorization: `Bearer ${conn.apiKey}` }
+      : {
+          'content-type': 'application/json',
+          'x-api-key': conn.apiKey,
+          'anthropic-version': ANTHROPIC_VERSION,
+          // Required by Anthropic for calls made straight from a web page (the key is the user's own).
+          'anthropic-dangerous-direct-browser-access': 'true',
+        }
+  return { url: joinUrl(conn.baseUrl, '/v1/messages'), headers, body }
 }
 
 interface WireResponse {

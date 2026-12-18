@@ -140,7 +140,7 @@ Every call goes through `callModel(connection, request)`:
 | Format | Endpoint | Auth header | Notes |
 |---|---|---|---|
 | OpenAI Chat Completions | `{base}/chat/completions` | `Authorization: Bearer` | Tool results become `role: "tool"` messages. Tool arguments are a JSON string, and invalid JSON is kept rather than lost. |
-| Anthropic Messages | `{base}/v1/messages` | `x-api-key` plus `anthropic-version` | Also sends `anthropic-dangerous-direct-browser-access: true`, which Anthropic requires for calls from a web page. `max_tokens` is required and defaults to 4096. Tool results come first in the user message. |
+| Anthropic Messages | `{base}/v1/messages` | `x-api-key` plus `anthropic-version` (or Bearer only, for MiniMax) | Also sends `anthropic-dangerous-direct-browser-access: true`, which Anthropic requires for calls from a web page. `max_tokens` is required and defaults to 4096. Tool results come first in the user message. |
 
 | Preset | Format | Base URL |
 |---|---|---|
@@ -148,7 +148,17 @@ Every call goes through `callModel(connection, request)`:
 | Anthropic | Anthropic | `https://api.anthropic.com` |
 | MiniMax (OpenAI format) | OpenAI | `https://api.minimax.io/v1` |
 | MiniMax (Anthropic format) | Anthropic | `https://api.minimax.io/anthropic` |
-| Custom | either | any, for example OpenRouter, Ollama or LM Studio |
+| OpenRouter | OpenAI | `https://openrouter.ai/api/v1` |
+| Custom | either | any, for example Ollama or LM Studio |
+
+**Generation settings** are set on the Connections page and sent only when filled in: `max_tokens`
+(Anthropic format: default 4096), `thinking` (`adaptive`, `enabled` or `disabled`, sent as
+`thinking.type`) and effort (`low` to `max`, sent as `output_config.effort`, or `reasoning_effort`
+in the OpenAI format). MiniMax M4 cannot turn thinking off, so use a lower effort.
+
+**OpenRouter:** one key for many models, in the OpenAI format. Checked from the live site: browser calls
+get through. Effort is sent as `reasoning: {effort}` (the connection's `effortParam`), reasoning comes
+back in `reasoning`, and `reasoning_details` are sent back unchanged with tool calls, as OpenRouter asks.
 
 **Reasoning is passed back.** MiniMax returns `reasoning_content` in the OpenAI format and
 `thinking` blocks in the Anthropic format. Both must be sent back with tool calls, and both
@@ -158,7 +168,9 @@ adapters do this.
 
 - **Anthropic:** checked, and it works. A real call from the test page reached the API and got a readable answer.
 - **OpenAI:** works, but there were short outages in Oct 2025 and Jan 2026, both fixed by OpenAI.
-- **MiniMax and the two MCP servers:** still to be checked from a browser.
+- **OpenRouter:** works from a web page (checked from the live site).
+- **MiniMax:** works from a web page, with a catch. Tested from the live site: its CORS rules let a page send only `content-type` and `Authorization`. The Anthropic-format preset therefore sends the key as `Authorization: Bearer` and leaves out `x-api-key`, `anthropic-version` and the browser-access header (`headerStyle: 'bearer'`). The OpenAI format works as normal.
+- **The two MCP servers:** checked from the live site, and both work.
 
 If a provider blocks browser calls, the app explains this instead of showing "Failed to fetch". The
 fallback is a tiny proxy (for example a free Cloudflare Worker) set as a Custom base URL. That

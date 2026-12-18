@@ -20,11 +20,14 @@ export function messagesToWire(system: string | undefined, messages: Message[]):
       if (text) out.push({ role: 'user', content: text })
     } else {
       const text = m.parts.filter((p) => p.type === 'text').map((p) => p.text).join('')
-      const thinking = m.parts.filter((p) => p.type === 'thinking').map((p) => p.text).join('')
+      const thinkingParts = m.parts.filter((p) => p.type === 'thinking')
+      const thinking = thinkingParts.map((p) => p.text).join('')
       const calls = m.parts.filter((p): p is ToolCallPart => p.type === 'tool_call')
       const msg: WireMsg = { role: 'assistant', content: text || null }
-      // MiniMax asks for reasoning_content to be passed back with tool calls.
-      if (thinking) msg.reasoning_content = thinking
+      // Reasoning goes back the way it arrived: MiniMax wants reasoning_content, OpenRouter wants reasoning_details.
+      const details = thinkingParts.find((p) => p.details)?.details
+      if (details) msg.reasoning_details = details
+      else if (thinking && thinkingParts[0]?.field !== 'reasoning') msg.reasoning_content = thinking
       if (calls.length) {
         msg.tool_calls = calls.map((c) => ({
           id: c.id,
@@ -51,6 +54,10 @@ function toWire(conn: Connection, req: ModelRequest): WireRequest {
   }
   if (req.settings?.maxTokens != null) body.max_tokens = req.settings.maxTokens
   if (req.settings?.temperature != null) body.temperature = req.settings.temperature
+  if (req.settings?.effort) {
+    if (conn.effortParam === 'reasoning') body.reasoning = { effort: req.settings.effort }
+    else body.reasoning_effort = req.settings.effort
+  }
   return {
     url: joinUrl(conn.baseUrl, '/chat/completions'),
     headers: { 'content-type': 'application/json', authorization: `Bearer ${conn.apiKey}` },
@@ -65,6 +72,8 @@ interface WireResponse {
     message?: {
       content?: string | null
       reasoning_content?: string | null
+      reasoning?: string | null
+      reasoning_details?: unknown[]
       tool_calls?: { id: string; function: { name: string; arguments: string } }[]
     }
   }[]
@@ -77,7 +86,9 @@ function fromWire(json: unknown): ModelResponse {
   if (!choice?.message) throw new Error('Response has no choices[0].message')
   const msg = choice.message
   const parts: ModelResponse['parts'] = []
-  if (msg.reasoning_content) parts.push({ type: 'thinking', text: msg.reasoning_content })
+  const details = Array.isArray(msg.reasoning_details) && msg.reasoning_details.length ? msg.reasoning_details : undefined
+  if (msg.reasoning_content) parts.push({ type: 'thinking', text: msg.reasoning_content, field: 'reasoning_content' })
+  else if (msg.reasoning || details) parts.push({ type: 'thinking', text: msg.reasoning ?? '', field: 'reasoning', details })
   if (msg.content) parts.push({ type: 'text', text: msg.content })
   for (const c of msg.tool_calls ?? []) {
     parts.push({
