@@ -66,7 +66,7 @@ export default function App() {
       </header>
 
       <div hidden={tab !== 'chat'} className="flex min-h-0 flex-1 gap-4">
-        <ChatPanel turns={session.turns} busy={session.busy} selected={current?.id ?? null} ready={ready}
+        <ChatPanel turns={session.turns} busy={session.busy} pending={session.pending} onStop={session.stop} selected={current?.id ?? null} ready={ready}
           onSend={session.send} onSelect={select} />
         {open && current && (
           <>

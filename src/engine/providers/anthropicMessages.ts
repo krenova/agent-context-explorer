@@ -41,7 +41,11 @@ function toWire(conn: Connection, req: ModelRequest): WireRequest {
     body.tools = req.tools.map((t) => ({ name: t.name, description: t.description, input_schema: t.parameters }))
   }
   if (req.settings?.temperature != null) body.temperature = req.settings.temperature
-  if (req.settings?.thinking) body.thinking = { type: req.settings.thinking }
+  const display = req.settings?.thinkingDisplay
+  if (req.settings?.thinking === 'disabled') body.thinking = { type: 'disabled' }
+  else if (req.settings?.thinking || display) {
+    body.thinking = { type: req.settings?.thinking ?? 'adaptive', ...(display ? { display } : {}) }
+  }
   if (req.settings?.effort) body.output_config = { effort: req.settings.effort }
   const headers: Record<string, string> =
     conn.headerStyle === 'bearer'

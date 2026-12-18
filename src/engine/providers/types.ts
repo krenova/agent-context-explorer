@@ -51,6 +51,11 @@ export interface ModelSettings {
   temperature?: number
   /** Anthropic format: `thinking.type` (MiniMax: adaptive, enabled or disabled). Omitted = provider default. */
   thinking?: ThinkingMode
+  /**
+   * Anthropic format: `thinking.display`. Recent Claude models default to "omitted" (thinking blocks arrive empty),
+   * so the app asks for "summarized" to have readable thinking to show.
+   */
+  thinkingDisplay?: 'summarized' | 'omitted'
   /** Anthropic format: `output_config.effort`. OpenAI format: `reasoning_effort`. Omitted = provider default. */
   effort?: Effort
 }
@@ -103,6 +108,8 @@ export interface Connection {
   apiKey: string
   headerStyle?: HeaderStyle
   effortParam?: EffortParam
+  /** Ask for a streamed response when the app shows the answer live. Default true. */
+  stream?: boolean
 }
 
 export interface ProtocolAdapter {

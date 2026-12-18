@@ -1,5 +1,6 @@
 import { anthropicMessages } from './anthropicMessages'
-import { CallError, redactHeaders, send } from './http'
+import { CallError, redactHeaders, send, sendStream } from './http'
+import { accumulatorFor, streamingBody, type StreamDelta } from './stream'
 import { openaiChat } from './openaiChat'
 import type { Connection, ModelRequest, ModelResponse, Protocol, ProtocolAdapter, WireRequest } from './types'
 
@@ -7,6 +8,7 @@ export * from './types'
 export { PRESETS } from './presets'
 export type { ProviderPreset } from './presets'
 export { CallError, redactHeaders } from './http'
+export type { StreamDelta } from './stream'
 
 const ADAPTERS: Record<Protocol, ProtocolAdapter> = {
   'openai-chat': openaiChat,
@@ -49,20 +51,31 @@ export interface CallRecord {
   error?: { kind: string; message: string }
   durationMs?: number
   startedAt: string
+  /** Set when the response arrived as a stream: how many events it came in. rawResponse is then rebuilt from them. */
+  streamEvents?: number
 }
 
 export async function callModel(
-  conn: Connection, req: ModelRequest, opts: { signal?: AbortSignal; fetchImpl?: typeof fetch } = {},
+  conn: Connection, req: ModelRequest,
+  opts: { signal?: AbortSignal; fetchImpl?: typeof fetch; onDelta?: (d: StreamDelta) => void } = {},
 ): Promise<CallRecord> {
   const adapter = adapterFor(conn.protocol)
-  const wire = adapter.toWire(conn, req)
+  const plain = adapter.toWire(conn, req)
+  // Stream only when someone is watching and the connection allows it.
+  const streaming = !!opts.onDelta && conn.stream !== false
+  const wire = streaming ? { ...plain, body: streamingBody(conn.protocol, plain.body) } : plain
   const rec: CallRecord = {
     request: req,
     wire: { ...wire, headers: redactHeaders(wire.headers) },
     startedAt: new Date().toISOString(),
   }
   try {
-    const res = await send(wire, opts.signal, opts.fetchImpl)
+    let res
+    if (streaming) {
+      const acc = accumulatorFor(conn.protocol)
+      res = await sendStream(wire, (ev, data) => { for (const d of acc.push(ev, data)) opts.onDelta?.(d) }, () => acc.result(), opts.signal, opts.fetchImpl)
+      if (res.events) rec.streamEvents = res.events
+    } else res = await send(wire, opts.signal, opts.fetchImpl)
     rec.status = res.status
     rec.rawResponse = res.json
     rec.durationMs = res.durationMs

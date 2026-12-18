@@ -304,6 +304,20 @@ The frontend is the current prototype ported to React components:
 - **Resizable panels:** drag the bars between the chat, the inspector and the turn list to resize them (the chat takes the remaining space). Double-click a bar to reset it, or focus it and use the arrow keys. Widths are remembered in `localStorage`.
 - **Preferences:** theme, text size and accent, saved in `localStorage`.
 
+### Live progress (built)
+
+While a turn runs, the chat shows what is happening, in the style of Claude and Gemini:
+
+- a status line with a timer ("Thinking…", "Asking Maths agent…", "Using Calculator…", "Writing the answer…") and a **Stop** button;
+- a step list: thinking (streamed as it arrives), remarks the model makes before a tool call, tool and MCP calls with their arguments and results, sub-agents (their own steps indented below), skills loaded, knowledge-base searches, hooks with their verdict, and memory trimming;
+- the answer, written out as it streams.
+
+When the turn ends the steps fold into one line ("Thought for 8 s · 3 steps") above the answer; click it to open them again. Steps are kept in the session file.
+
+How it works: `callModel` streams when the app is watching (`stream: true`; OpenAI format also sends `stream_options.include_usage`) and rebuilds the normal response from the events (`providers/stream.ts`), so the inspector and loop are unchanged; the raw view says "rebuilt from N stream events". The engine sends progress events (`tracing/live.ts`), and `applyLive` turns them into steps. Streaming can be turned off on the Connection tab if a provider rejects it.
+
+Thinking text: a **Show thinking** switch on the Connection tab (on by default) works the same for every provider; whether thinking appears depends on the provider and model, so the user tries it. When on, the Anthropic format also sends `thinking.display: "summarized"` (recent Claude models hide thinking otherwise; on Claude Opus 4.7/4.8 this also turns adaptive thinking on), and the OpenAI format shows whatever reasoning comes back. When off, thinking is neither requested nor shown in the chat; the inspector still shows anything returned.
+
 ---
 
 ## 10. Deployment

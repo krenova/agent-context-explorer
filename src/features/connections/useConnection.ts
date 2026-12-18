@@ -14,6 +14,10 @@ export interface ConnectionSettings {
   maxTokens: string
   thinking: ThinkingMode | ''
   effort: Effort | ''
+  /** Show thinking and text as they arrive. Some providers may not support it. */
+  stream: boolean
+  /** Show the model's thinking in the chat. In the Anthropic format this also asks for it (thinking.display: summarized). */
+  showThinking: boolean
 }
 
 const SETTINGS_KEY = 'ace-connection'
@@ -23,7 +27,7 @@ function load(): ConnectionSettings {
   const p = PRESETS[0]
   const base: ConnectionSettings = {
     presetId: p.id, protocol: p.protocol, baseUrl: p.baseUrl, model: p.models[0] ?? '', apiKey: '', rememberKey: false,
-    headerStyle: p.headerStyle ?? 'standard', effortParam: p.effortParam ?? 'reasoning_effort', maxTokens: '', thinking: '', effort: '',
+    headerStyle: p.headerStyle ?? 'standard', effortParam: p.effortParam ?? 'reasoning_effort', maxTokens: '', thinking: '', effort: '', stream: true, showThinking: true,
   }
   try {
     const saved = JSON.parse(localStorage.getItem(SETTINGS_KEY) ?? 'null') as Partial<ConnectionSettings> | null
@@ -46,6 +50,7 @@ export function toModelSettings(s: ConnectionSettings): ModelSettings {
     ...(Number.isFinite(n) && n > 0 ? { maxTokens: n } : {}),
     ...(s.thinking ? { thinking: s.thinking } : {}),
     ...(s.effort ? { effort: s.effort } : {}),
+    ...(s.showThinking && s.thinking !== 'disabled' ? { thinkingDisplay: 'summarized' as const } : {}),
   }
 }
 

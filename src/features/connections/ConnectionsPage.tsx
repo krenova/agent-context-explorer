@@ -103,6 +103,22 @@ export function ConnectionsPage({ conn }: { conn: ReturnType<typeof useConnectio
             </select>
           </label>
         </div>
+        <div className="grid gap-2 text-sm">
+          <label className="flex items-center gap-2">
+            <input type="checkbox" checked={s.stream} onChange={(e) => set({ stream: e.target.checked })} />
+            Stream responses (show thinking, steps and the answer as they arrive)
+          </label>
+          <label className="flex items-center gap-2">
+            <input type="checkbox" checked={s.showThinking} onChange={(e) => set({ showThinking: e.target.checked })} />
+            Show thinking in the chat
+          </label>
+          <p className="text-xs text-zinc-500">
+            Whether thinking text appears depends on the provider and model, so try it and see. When on, the Anthropic format also asks for it
+            (<code>thinking.display: "summarized"</code>); the OpenAI format shows whatever reasoning the provider sends back.
+            When off, thinking is not requested or shown in the chat, but anything the model still returns is visible in the inspector.
+            Turn streaming off if a provider rejects it.
+          </p>
+        </div>
         <p className="text-xs text-zinc-500">
           Thinking applies to the Anthropic format (sent as <code>thinking</code>); effort is sent as <code>output_config.effort</code>
           (Anthropic format) or <code>reasoning_effort</code> (OpenAI format). MiniMax M4 cannot switch thinking off: lower the effort instead.

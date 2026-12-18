@@ -97,7 +97,9 @@ export function buildComponents(call: CallRecord, prev: CallRecord | undefined, 
 export function rawViews(call: CallRecord): { id: string; title: string; content: string }[] {
   return [
     { id: 'raw-request', title: `Exact request as sent · POST ${call.wire.url}`, content: json({ headers: call.wire.headers, body: call.wire.body }) },
-    { id: 'raw-response', title: `Exact response as received${call.status ? ` · HTTP ${call.status}` : ''}`, content: json(call.rawResponse ?? null) },
+    { id: 'raw-response', title: call.streamEvents
+      ? `Response, rebuilt from ${call.streamEvents} stream events${call.status ? ` · HTTP ${call.status}` : ''}`
+      : `Exact response as received${call.status ? ` · HTTP ${call.status}` : ''}`, content: json(call.rawResponse ?? null) },
   ]
 }
 

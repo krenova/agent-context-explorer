@@ -1,6 +1,7 @@
 // The smallest useful agent loop: call the model, run any tool calls, send the results back,
 // repeat until the model stops or a limit is hit. Every API call is recorded.
-import { callModel, type CallMeta, type CallRecord, type Connection, type Message, type ModelRequest, type ModelSettings, type ToolDef } from './providers'
+import type { LiveEvent, ToolKind } from './tracing/live'
+import { callModel, type CallMeta, type CallRecord, type Connection, type ToolResultPart, type Message, type ModelRequest, type ModelSettings, type ToolDef } from './providers'
 
 /** Passed to a tool so it can tell which run and which model tool call it belongs to (sub-agents use this to nest their trace). */
 export interface ToolContext {
@@ -12,6 +13,9 @@ export interface LoopTool extends ToolDef {
   run(args: Record<string, unknown>, ctx?: ToolContext): Promise<string>
   /** How often this tool may fail before it is switched off for the rest of the run. Default 1. */
   retries?: number
+  /** For the live step list: what sort of tool this is, and a friendly name. */
+  kind?: ToolKind
+  label?: string
 }
 
 export interface RunLimits {
@@ -52,7 +56,11 @@ export async function runLoop(opts: {
   meta?: Omit<CallMeta, 'historyLen'>
   /** Called as soon as each API call finishes, in order. Used to build one trace across nested runs. */
   onCall?: (rec: CallRecord) => void
+  /** Live progress for the UI. When given, responses are streamed so thinking and text appear as they arrive. */
+  onEvent?: (e: LiveEvent) => void
 }): Promise<LoopResult> {
+  const emit = opts.onEvent ?? (() => {})
+  const runId = opts.meta?.runId ?? ''
   const tools = opts.tools ?? []
   const maxCalls = opts.limits?.maxApiCalls ?? opts.maxApiCalls ?? 8
   const maxToolCalls = opts.limits?.maxToolCalls ?? 0
@@ -73,10 +81,14 @@ export async function runLoop(opts: {
       tools: tools.map(({ name, description, parameters }) => ({ name, description, parameters })),
       settings: opts.settings,
     }
-    const rec = await callModel(opts.conn, req, { fetchImpl: opts.fetchImpl, signal: opts.signal })
+    const callId = `${runId}@${calls.length}`
+    emit({ type: 'call_start', callId, meta: opts.meta })
+    const onDelta = opts.onEvent ? (delta: import('./providers').StreamDelta) => emit({ type: 'delta', callId, delta }) : undefined
+    const rec = await callModel(opts.conn, req, { fetchImpl: opts.fetchImpl, signal: opts.signal, onDelta })
     if (opts.meta) rec.meta = { ...opts.meta, historyLen: opts.history.length }
     calls.push(rec)
     opts.onCall?.(rec)
+    emit({ type: 'call_end', callId, ok: !!rec.response, toolCalls: rec.response?.parts.filter((p) => p.type === 'tool_call').length ?? 0, error: rec.error?.message })
     if (!rec.response) return { messages, calls, output: '', stoppedBy: 'error' }
     tokens += rec.response.usage.inputTokens + rec.response.usage.outputTokens
     messages.push({ role: 'assistant', parts: rec.response.parts })
@@ -90,6 +102,9 @@ export async function runLoop(opts: {
     toolsRun += toolCalls.length
     const results = await Promise.all(toolCalls.map(async (c) => {
       const tool = tools.find((t) => t.name === c.name)
+      const end = (r: ToolResultPart) => { emit({ type: 'tool_end', runId, toolCallId: c.id, ok: !r.isError, result: r.content }); return r }
+      emit({ type: 'tool_start', runId, toolCallId: c.id, name: c.name, label: tool?.label, kind: tool?.kind, args: c.args })
+      return end(await (async () => {
       if (!tool) return { type: 'tool_result' as const, callId: c.id, content: `Unknown tool: ${c.name}`, isError: true }
       const allowed = tool.retries ?? DEFAULT_TOOL_RETRIES
       if ((failures.get(c.name) ?? 0) > allowed) {
@@ -105,6 +120,7 @@ export async function runLoop(opts: {
         const note = left > 0 ? ` You may try again (${left} ${left === 1 ? 'try' : 'tries'} left).` : ' This tool is now switched off for this task.'
         return { type: 'tool_result' as const, callId: c.id, content: `Error: ${(e as Error).message}.${note}`, isError: true }
       }
+      })())
     }))
     messages.push({ role: 'user', parts: results })
   }

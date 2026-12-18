@@ -15,3 +15,14 @@ body { @apply bg-zinc-50 text-zinc-900 dark:bg-zinc-950 dark:text-zinc-100 antia
 .btn { @apply rounded-lg bg-zinc-900 px-3 py-2 text-sm font-semibold text-white hover:bg-zinc-700 disabled:opacity-40 dark:bg-zinc-100 dark:text-zinc-900; }
 .btn-outline { @apply rounded-lg border border-zinc-200 bg-white px-3 py-2 text-sm font-semibold hover:bg-zinc-100 disabled:opacity-40 dark:border-zinc-700 dark:bg-zinc-900 dark:hover:bg-zinc-800; }
 .code { @apply max-h-80 overflow-auto rounded-lg bg-zinc-100 p-3 font-mono text-[12px] leading-[1.5] whitespace-pre-wrap break-all dark:bg-zinc-950; }
+
+/* Moving highlight across the live status text, as in Claude's and Gemini's "Thinking…" line. */
+.ace-shimmer {
+  background: linear-gradient(90deg, #71717a 0%, #71717a 40%, #e4e4e7 50%, #71717a 60%, #71717a 100%);
+  background-size: 200% 100%;
+  -webkit-background-clip: text; background-clip: text; color: transparent;
+  animation: ace-shimmer 1.8s linear infinite;
+}
+.dark .ace-shimmer { background-image: linear-gradient(90deg, #a1a1aa 0%, #a1a1aa 40%, #fafafa 50%, #a1a1aa 60%, #a1a1aa 100%); }
+@keyframes ace-shimmer { from { background-position: 100% 0 } to { background-position: -100% 0 } }
+@media (prefers-reduced-motion: reduce) { .ace-shimmer { animation: none; color: #71717a; background: none } }

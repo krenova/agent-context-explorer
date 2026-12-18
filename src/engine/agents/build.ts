@@ -5,6 +5,7 @@ import type { CallMeta, CallRecord, Connection, Message, ModelSettings } from '.
 import { McpClient } from '../mcp/client'
 import type { AgentSpec, HookSpec, KbSpec, McpSpec, SkillSpec } from '../setup/types'
 import { BUILTIN_TOOLS } from '../tools/registry'
+import type { LiveEvent } from '../tracing/live'
 import { judge } from './hooks'
 import { formatPassages, search } from './knowledge'
 
@@ -27,6 +28,8 @@ export interface RunContext {
   /** Collects every API call of the turn, across all nested runs, in order. */
   onCall: (rec: CallRecord) => void
   warnings: string[]
+  /** Live progress for the UI (and streaming). */
+  onEvent?: (e: LiveEvent) => void
   /** Replaces McpClient in tests. */
   mcpFactory?: (url: string) => McpClient
 }
@@ -47,8 +50,11 @@ export function systemFor(spec: AgentSpec): string {
   return parts.filter(Boolean).join('\n\n')
 }
 
+const BUILTIN_LABELS: Record<string, string> = { calculator: 'Calculator', get_current_time: 'Clock' }
+
 function loadSkillTool(skills: SkillSpec[]): LoopTool {
   return {
+    kind: 'skill',
     name: 'load_skill',
     description: 'Load the full instructions of a skill by name.',
     parameters: { type: 'object', properties: { name: { type: 'string', enum: skills.map((s) => s.name) } }, required: ['name'] },
@@ -62,6 +68,7 @@ function loadSkillTool(skills: SkillSpec[]): LoopTool {
 
 function kbTool(kb: KbSpec): LoopTool {
   return {
+    kind: 'kb', label: kb.name,
     name: `search_${kb.name}`,
     description: `Search the knowledge base "${kb.name}" and return the most relevant passages.`,
     parameters: { type: 'object', properties: { query: { type: 'string', description: 'What to look for.' } }, required: ['query'] },
@@ -86,6 +93,7 @@ async function mcpTools(spec: McpSpec, ctx: RunContext): Promise<LoopTool[]> {
       .filter((t) => !spec.allow.length || spec.allow.includes(t.name))
       .map((t) => ({
         name: `${spec.name}__${t.name}`.slice(0, 64),
+        kind: 'mcp' as const, label: `${t.name} (${spec.name})`,
         description: t.description ?? t.name,
         parameters: t.inputSchema,
         retries: spec.retries,
@@ -111,7 +119,9 @@ function judgeMeta(spec: AgentSpec, hook: HookSpec, parentRunId: string): Omit<C
 
 /** Runs one hook's judge, records its API call, and says whether the content passed. */
 async function runHook(spec: AgentSpec, hook: HookSpec, content: string, parentRunId: string, ctx: RunContext) {
+  ctx.onEvent?.({ type: 'hook_start', runId: parentRunId, hookId: hook.id, name: hook.name, on: hook.event })
   const v = await judge(hook, content, ctx)
+  ctx.onEvent?.({ type: 'hook_end', runId: parentRunId, hookId: hook.id, pass: v.pass, reason: v.reason, onFail: hook.onFail })
   v.call.meta = { ...judgeMeta(spec, hook, parentRunId), historyLen: 0 }
   ctx.onCall(v.call)
   if (!v.pass && hook.onFail === 'warn') ctx.warnings.push(`Hook "${hook.name}" flagged ${spec.name}: ${v.reason}`)
@@ -138,7 +148,7 @@ async function toolsFor(spec: AgentSpec, ctx: RunContext): Promise<LoopTool[]> {
   const tools: LoopTool[] = []
   for (const name of spec.builtins) {
     const t = BUILTIN_TOOLS[name]
-    if (t) tools.push({ ...t, retries: spec.toolRetries[name] ?? t.retries })
+    if (t) tools.push({ ...t, retries: spec.toolRetries[name] ?? t.retries, kind: 'builtin', label: BUILTIN_LABELS[name] ?? name })
     else ctx.warnings.push(`Unknown built-in tool "${name}" on ${spec.name}.`)
   }
   if (spec.skills.length) tools.push(loadSkillTool(spec.skills))
@@ -150,6 +160,7 @@ async function toolsFor(spec: AgentSpec, ctx: RunContext): Promise<LoopTool[]> {
 
 function delegationTool(sub: AgentSpec, ctx: RunContext): LoopTool {
   return {
+    kind: 'delegate', label: sub.name,
     name: sub.toolName,
     description: sub.description,
     parameters: { type: 'object', properties: { task: { type: 'string', description: 'What you want this agent to do, with all the context it needs.' } }, required: ['task'] },
@@ -186,7 +197,7 @@ export async function runAgent(
   })
   const base = {
     conn: ctx.conn, model: ctx.model, settings: ctx.settings, signal: ctx.signal, fetchImpl: ctx.fetchImpl,
-    system: systemFor(spec), tools, onCall: ctx.onCall,
+    system: systemFor(spec), tools, onCall: ctx.onCall, onEvent: ctx.onEvent,
     limits: { maxApiCalls: spec.limits.maxApiCalls || 8, maxToolCalls: spec.limits.maxToolCalls, maxTokens: spec.limits.maxTokens },
   }
   let result = await runLoop({ ...base, history: opts.history, userText: opts.userText, userExtras, meta })

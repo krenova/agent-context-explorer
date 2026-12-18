@@ -1,4 +1,5 @@
 import type { CallRecord } from '../providers'
+import type { Step } from './live'
 
 /** One user message and everything that happened to answer it. */
 export interface Turn {
@@ -16,4 +17,6 @@ export interface Turn {
   error?: string
   /** Things that did not stop the run but the user should know, e.g. an MCP server that could not be reached. */
   warnings: string[]
+  /** What happened along the way, as shown live in the chat (thinking, tool calls, sub-agents, hooks). */
+  steps?: Step[]
 }

@@ -25,7 +25,7 @@ npm run build      # production build in dist/
 Built: OpenAI and Anthropic formats (MiniMax and OpenRouter presets); an editable Architecture canvas
 that drives real agents, with sub-agents, skills, built-in tools, real MCP servers, knowledge bases and
 LLM-judge hooks; memory strategies, run limits and retries; a Conversation tab with turn buttons and a
-context inspector (by API call, or grouped by part); Save and Open session as a JSON file (API keys are
+context inspector (by API call, or grouped by part); live progress while a turn runs (streamed thinking, a step list of tool calls, sub-agents and hooks, and the answer as it is written); Save and Open session as a JSON file (API keys are
 never included); text size and light/dark. Tested with mocked providers. See `PLAN.md`.
 
 Not done yet: sample sessions that replay with no key, and a run against real provider keys.
