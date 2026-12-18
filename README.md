@@ -22,10 +22,20 @@ npm run build      # production build in dist/
 
 ## Status
 
-Built so far: OpenAI and Anthropic formats (MiniMax and OpenRouter presets), a small agent loop with
-calculator and clock tools, an MCP client, and a Conversation tab with turn buttons and a context
-inspector that shows every API call exactly as sent and received. An editable Architecture canvas drives real sub-agents, skills and MCP tools. Next: memory, limits,
-retries, knowledge bases, hooks and session files. See `PLAN.md`.
+Built: OpenAI and Anthropic formats (MiniMax and OpenRouter presets); an editable Architecture canvas
+that drives real agents, with sub-agents, skills, built-in tools, real MCP servers, knowledge bases and
+LLM-judge hooks; memory strategies, run limits and retries; a Conversation tab with turn buttons and a
+context inspector (by API call, or grouped by part); Save and Open session as a JSON file (API keys are
+never included); text size and light/dark. Tested with mocked providers. See `PLAN.md`.
+
+Not done yet: sample sessions that replay with no key, and a run against real provider keys.
+
+## Before class
+
+1. Everyone needs their own API key with a monthly spend limit.
+2. Do a 3 to 5 person trial first. Many students on one provider key or account can hit rate limits.
+3. Check that the model you plan to use works from a web page (some providers block browser calls).
+4. Tell students that "Remember the key" stores it in the browser; untick it on shared computers.
 
 ## Advice for students
 

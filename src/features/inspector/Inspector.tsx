@@ -28,8 +28,45 @@ function Row({ title, field, tokens, isNew, kind, open, onClick }: {
   )
 }
 
+const GROUPS: [string, string][] = [
+  ['system', 'System prompt'], ['tools', 'Tool definitions'], ['memory', 'Memory'], ['history', 'Earlier messages'], ['knowledge', 'Knowledge'],
+  ['user', 'User / task messages'], ['tool', 'Tool results'], ['response', 'Model responses'], ['error', 'Errors'],
+]
+
+function ByPart({ turn, openIds, toggle }: { turn: Turn; openIds: Set<string>; toggle: (id: string) => void }) {
+  const per = turn.calls.map((call, i) => {
+    const prev = turn.calls.slice(0, i).reverse().find((c) => c.meta?.runId === call.meta?.runId)
+    return { i, call, comps: buildComponents(call, prev, call.meta?.historyLen ?? turn.historyLen) }
+  })
+  return (
+    <div className="space-y-4">
+      <p className="text-xs text-zinc-500">The same parts as above, but gathered across all {turn.calls.length} API calls so you can see how each part grows or repeats.</p>
+      {GROUPS.map(([kind, label]) => {
+        const rows = per.flatMap((p) => p.comps.filter((c) => c.kind === kind).map((c) => ({ ...p, c })))
+        if (!rows.length) return null
+        return (
+          <div key={kind} className="space-y-2">
+            <div className="label">{label} · {rows.length}</div>
+            {rows.map(({ i, call, c }) => {
+              const id = `part-${i}-${c.id}`
+              return (
+                <div key={id} className="space-y-2">
+                  <Row title={`Call ${i + 1}${call.meta ? ` · ${call.meta.agentName}` : ''} · ${c.title}`} field={c.field} tokens={c.tokens} isNew={i > 0 && c.isNew} kind={c.kind}
+                    open={openIds.has(id)} onClick={() => toggle(id)} />
+                  {openIds.has(id) && <pre className="code">{c.content}</pre>}
+                </div>
+              )
+            })}
+          </div>
+        )
+      })}
+    </div>
+  )
+}
+
 export function Inspector({ turn, width, onClose }: { turn: Turn; width: number; onClose: () => void }) {
   const [callIdx, setCallIdx] = useState(0)
+  const [view, setView] = useState<'call' | 'part'>('call')
   const [openIds, setOpenIds] = useState<Set<string>>(new Set())
   const toggle = (id: string) => setOpenIds((s) => { const n = new Set(s); if (n.has(id)) n.delete(id); else n.add(id); return n })
   const pick = (i: number) => { setCallIdx(i); setOpenIds(new Set()) }
@@ -49,7 +86,19 @@ export function Inspector({ turn, width, onClose }: { turn: Turn; width: number;
         <button className="btn-outline px-2 py-1" aria-label="Close inspector" onClick={onClose}>✕</button>
       </div>
       <div className="flex-1 space-y-4 overflow-y-auto p-4">
-        <div className="space-y-2">
+        <div className="flex rounded-xl bg-zinc-100 p-1 dark:bg-zinc-800" role="tablist" aria-label="Inspector view">
+          {([['call', 'By API call'], ['part', 'Grouped by part']] as const).map(([id, label]) => (
+            <button key={id} role="tab" aria-selected={view === id} onClick={() => setView(id)}
+              className={`flex-1 rounded-lg px-3 py-1 text-sm font-semibold ${view === id ? 'bg-white shadow-sm dark:bg-zinc-950' : 'text-zinc-600 dark:text-zinc-400'}`}>{label}</button>
+          ))}
+        </div>
+        {turn.warnings.length > 0 && (
+          <ul className="rounded-lg border border-amber-300 bg-amber-50 px-3 py-2 text-xs text-amber-900 dark:border-amber-700 dark:bg-amber-950/40 dark:text-amber-200">
+            {turn.warnings.map((w, i) => <li key={i}>{w}</li>)}
+          </ul>
+        )}
+        {view === 'part' && <ByPart turn={turn} openIds={openIds} toggle={toggle} />}
+        <div className="space-y-2" hidden={view !== 'call'}>
           <div className="label">API calls</div>
           {turn.calls.map((c, i) => (
             <button key={i} onClick={() => pick(i)}
@@ -57,6 +106,8 @@ export function Inspector({ turn, width, onClose }: { turn: Turn; width: number;
               className={`w-full rounded-lg border px-3 py-2 text-left ${i === callIdx ? 'border-indigo-500 bg-indigo-50 dark:bg-indigo-950/40' : 'border-zinc-200 hover:bg-zinc-50 dark:border-zinc-800 dark:hover:bg-zinc-800'}`}>
               <div className="text-sm font-semibold">
                 {c.meta?.parentRunId && <span className="mr-1 text-zinc-400">↳</span>}API call {i + 1}
+                {c.meta?.purpose === 'hook_judge' && <span className="ml-2 rounded bg-zinc-200 px-1.5 py-0.5 text-[10px] font-bold uppercase dark:bg-zinc-700">hook</span>}
+                {c.meta?.purpose === 'memory_summary' && <span className="ml-2 rounded bg-zinc-200 px-1.5 py-0.5 text-[10px] font-bold uppercase dark:bg-zinc-700">memory</span>}
                 <span className="font-normal text-zinc-500"> · {c.meta ? `${c.meta.agentName}: ` : ''}{summarize(c)}</span>
               </div>
               <div className="text-[11px] text-zinc-500">
@@ -67,7 +118,7 @@ export function Inspector({ turn, width, onClose }: { turn: Turn; width: number;
           ))}
         </div>
 
-        {call && (
+        {call && view === 'call' && (
           <div className="space-y-2">
             <div className="label">What was sent and received in call {callIdx + 1}{call.meta ? ` · ${call.meta.agentName}` : ''}</div>
             {call.meta?.parentRunId && (

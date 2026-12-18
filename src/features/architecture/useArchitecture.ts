@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useState } from 'react'
 import { sampleGraph } from '../../engine/setup/sample'
 import { freeSpot, tidy } from '../../engine/setup/derive'
-import { HOST_KINDS, type GNode, type NodeKind } from '../../engine/setup/types'
+import { DEFAULT_LIMITS, DEFAULT_MEMORY, HOST_KINDS, type GNode, type NodeKind } from '../../engine/setup/types'
 import { BUILTIN_TOOLS } from '../../engine/tools/registry'
 
 const KEY = 'ace-arch-v1'
@@ -9,12 +9,18 @@ const KEY = 'ace-arch-v1'
 function load(): GNode[] {
   try {
     const raw = JSON.parse(localStorage.getItem(KEY) ?? 'null') as GNode[] | null
-    if (Array.isArray(raw) && raw.some((n) => n.kind === 'orch')) return raw
+    if (Array.isArray(raw) && raw.some((n) => n.kind === 'orch')) return withDefaults(raw)
   } catch { /* fall through to the sample */ }
   return tidy(sampleGraph())
 }
 
-const PREFIX: Record<NodeKind, string> = { user: 'U', orch: 'O', agent: 'A', skill: 'S', tool: 'T', mcp: 'M' }
+/** Older saved graphs lack the newer fields; fill them in so every node can be edited. */
+export function withDefaults(ns: GNode[]): GNode[] {
+  return ns.map((n) => (n.kind === 'orch' || n.kind === 'agent')
+    ? { ...n, memory: { ...DEFAULT_MEMORY, ...n.memory }, limits: { ...DEFAULT_LIMITS, ...n.limits } } : n)
+}
+
+const PREFIX: Record<NodeKind, string> = { user: 'U', orch: 'O', agent: 'A', skill: 'S', tool: 'T', mcp: 'M', kb: 'K', hook: 'H' }
 export const TOOL_LABELS: Record<string, string> = { calculator: 'Calculator', get_current_time: 'Clock' }
 
 function nextId(nodes: GNode[], kind: NodeKind) {
@@ -38,6 +44,11 @@ function defaults(kind: NodeKind, nodes: GNode[], id: string): Omit<GNode, 'x' |
       return { id, kind, title: TOOL_LABELS[name] ?? name, desc: BUILTIN_TOOLS[name]?.description ?? '', builtin: name }
     }
     case 'mcp': return { id, kind, title: 'MCP server', desc: 'Tools from a remote MCP server.', url: '', allow: '' }
+    case 'kb': return { id, kind, title: 'Knowledge base', desc: 'Documents the agent can draw on.', kbMode: 'tool', topK: 3, docs: [] }
+    case 'hook': return {
+      id, kind, title: 'Output check', desc: 'An LLM judge.', hookEvent: 'output', onFail: 'retry',
+      question: 'Is the answer accurate, on topic and free of anything harmful?', judgeModel: '',
+    }
     default: return { id, kind, title: kind, desc: '' }
   }
 }
@@ -92,6 +103,8 @@ export function useArchitecture() {
     nodes, selectedId, setSelectedId, update, add, remove,
     setNodes,
     tidyUp: () => setNodes((ns) => tidy(ns)),
+    /** Replaces the whole graph (opening a saved setup or session). */
+    replace: (ns: GNode[]) => { setNodes(withDefaults(ns)); setSelectedId(null) },
     reset: () => { setNodes(tidy(sampleGraph())); setSelectedId(null) },
   }
 }

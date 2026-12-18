@@ -17,7 +17,7 @@ function setup(bodies: unknown[]) {
     return new Response(JSON.stringify(bodies[n++]), { status: 200 })
   }) as unknown as typeof fetch
   const calls: CallRecord[] = []
-  const ctx: RunContext = { conn, model: 'm', fetchImpl, mcpPool: new Map(), onCall: (r) => calls.push(r), warnings: [] }
+  const ctx: RunContext = { conn, model: 'm', fetchImpl, mcpPool: new Map(), taskMemory: new Map(), onCall: (r) => calls.push(r), warnings: [] }
   return { seen, calls, ctx }
 }
 
@@ -83,7 +83,7 @@ describe('sub-agents as tools', () => {
       if (n === 2) return new Response(JSON.stringify({ error: { message: 'boom' } }), { status: 500 })
       return new Response(JSON.stringify(say('sorry')), { status: 200 })
     }) as unknown as typeof fetch
-    const ctx: RunContext = { conn, model: 'm', fetchImpl, mcpPool: new Map(), onCall: () => {}, warnings: [] }
+    const ctx: RunContext = { conn, model: 'm', fetchImpl, mcpPool: new Map(), taskMemory: new Map(), onCall: () => {}, warnings: [] }
     const r = await runAgent(specFromGraph(sampleGraph())!, ctx, { history: [], userText: 'x' })
     expect(r.output).toBe('sorry')
     expect(seen[2].messages.find((m: any) => m.role === 'tool').content).toMatch(/Maths agent failed: 500: boom/)

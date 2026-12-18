@@ -1,5 +1,5 @@
 import { BUILTIN_TOOLS } from '../tools/registry'
-import { HOST_KINDS, type AgentSpec, type GNode } from './types'
+import { DEFAULT_LIMITS, DEFAULT_MEMORY, DEFAULT_RETRIES, HOST_KINDS, type AgentSpec, type GNode } from './types'
 
 export const slug = (s: string) => s.toLowerCase().replace(/[^a-z0-9]+/g, '_').replace(/^_+|_+$/g, '') || 'agent'
 
@@ -16,17 +16,25 @@ export function specFromGraph(nodes: GNode[]): AgentSpec | null {
   }
   const build = (n: GNode): AgentSpec => {
     const kids = nodes.filter((k) => k.parent === n.id)
+    const tools = kids.filter((k) => k.kind === 'tool' && k.builtin)
     return {
       id: n.id,
       name: n.title,
       toolName: n.kind === 'orch' ? 'orchestrator' : unique(slug(n.title), n.id),
       description: n.desc,
       instructions: n.body ?? '',
+      memory: { ...DEFAULT_MEMORY, ...n.memory },
+      limits: { ...DEFAULT_LIMITS, ...n.limits },
       skills: kids.filter((k) => k.kind === 'skill').map((k) => ({ name: slug(k.title), description: k.desc, body: k.body ?? '' })),
-      builtins: kids.filter((k) => k.kind === 'tool' && k.builtin).map((k) => k.builtin as string),
+      builtins: tools.map((k) => k.builtin as string),
+      toolRetries: Object.fromEntries(tools.map((k) => [k.builtin as string, k.retries ?? DEFAULT_RETRIES])),
       mcp: kids.filter((k) => k.kind === 'mcp').map((k) => ({
-        id: k.id, name: slug(k.title), url: k.url ?? '',
+        id: k.id, name: slug(k.title), url: k.url ?? '', retries: k.retries ?? DEFAULT_RETRIES,
         allow: (k.allow ?? '').split(',').map((s) => s.trim()).filter(Boolean),
+      })),
+      kbs: kids.filter((k) => k.kind === 'kb').map((k) => ({ id: k.id, name: slug(k.title), mode: k.kbMode ?? 'tool', docs: k.docs ?? [], topK: k.topK ?? 3 })),
+      hooks: kids.filter((k) => k.kind === 'hook').map((k) => ({
+        id: k.id, name: k.title, event: k.hookEvent ?? 'output', question: k.question ?? '', onFail: k.onFail ?? 'retry', model: k.judgeModel ?? '',
       })),
       subagents: kids.filter((k) => k.kind === 'agent').map(build),
     }
@@ -44,8 +52,10 @@ export function validate(nodes: GNode[]): string[] {
     if (n.kind === 'agent' && !n.desc.trim()) out.push(`${n.title} has no description, so the orchestrator will not know when to use it.`)
     if (n.kind === 'mcp' && !(n.url ?? '').startsWith('http')) out.push(`${n.title} has no server URL.`)
     if (n.kind === 'tool' && (!n.builtin || !BUILTIN_TOOLS[n.builtin])) out.push(`${n.title} is not a known built-in tool.`)
+    if (n.kind === 'kb' && !(n.docs ?? []).length) out.push(`${n.title} has no documents yet.`)
+    if (n.kind === 'hook' && !(n.question ?? '').trim()) out.push(`${n.title} has no question for the judge.`)
     if (n.parent && !hosts.has(n.parent)) out.push(`${n.title} is attached to something that no longer exists.`)
-    if (['skill', 'tool', 'mcp', 'agent'].includes(n.kind) && !n.parent) out.push(`${n.title} is not attached to an agent.`)
+    if (['skill', 'tool', 'mcp', 'agent', 'kb', 'hook'].includes(n.kind) && !n.parent) out.push(`${n.title} is not attached to an agent.`)
   }
   return out
 }
@@ -54,22 +64,27 @@ export interface GEdge {
   id: string
   source: string
   target: string
-  kind: 'prompt' | 'task' | 'tool' | 'skill' | 'mcp'
+  kind: 'prompt' | 'task' | 'tool' | 'skill' | 'mcp' | 'kb' | 'hook'
   label: string
+  /** both: arrows at both ends; into-host: one arrow pointing at the agent (source is the agent); none: a plain line. */
+  arrows: 'both' | 'into-host' | 'none'
 }
 
-/** The lines drawn between nodes. Every interaction is two-way, so every edge has arrows at both ends. */
+/** The lines drawn between nodes. Most interactions are two-way, so most edges have arrows at both ends. */
 export function edgesOf(nodes: GNode[]): GEdge[] {
   const out: GEdge[] = []
   const user = nodes.find((n) => n.kind === 'user')
   const orch = nodes.find((n) => n.kind === 'orch')
-  if (user && orch) out.push({ id: 'e-user', source: user.id, target: orch.id, kind: 'prompt', label: 'prompt ⇄ respond' })
+  if (user && orch) out.push({ id: 'e-user', source: user.id, target: orch.id, kind: 'prompt', label: 'prompt ⇄ respond', arrows: 'both' })
   for (const n of nodes) {
     if (!n.parent) continue
-    if (n.kind === 'agent') out.push({ id: `e-${n.id}`, source: n.parent, target: n.id, kind: 'task', label: 'task ⇄ result' })
-    if (n.kind === 'tool') out.push({ id: `e-${n.id}`, source: n.parent, target: n.id, kind: 'tool', label: 'call ⇄ result' })
-    if (n.kind === 'mcp') out.push({ id: `e-${n.id}`, source: n.parent, target: n.id, kind: 'mcp', label: 'call ⇄ result' })
-    if (n.kind === 'skill') out.push({ id: `e-${n.id}`, source: n.parent, target: n.id, kind: 'skill', label: 'load ⇄ inject' })
+    const e = (kind: GEdge['kind'], label: string, arrows: GEdge['arrows']) => out.push({ id: `e-${n.id}`, source: n.parent as string, target: n.id, kind, label, arrows })
+    if (n.kind === 'agent') e('task', 'task ⇄ result', 'both')
+    if (n.kind === 'tool') e('tool', 'call ⇄ result', 'both')
+    if (n.kind === 'mcp') e('mcp', 'call ⇄ result', 'both')
+    if (n.kind === 'skill') e('skill', 'load ⇄ inject', 'both')
+    if (n.kind === 'kb') n.kbMode === 'inject' ? e('kb', 'injects every turn', 'into-host') : e('kb', 'query ⇄ passages', 'both')
+    if (n.kind === 'hook') e('hook', n.hookEvent === 'tool_call' ? 'checks tool calls' : 'checks the answer', 'none')
   }
   return out
 }
@@ -85,12 +100,15 @@ export function usedNodeIds(nodes: GNode[], calls: import('../providers').CallRe
     if (!agent) continue
     used.add(agent)
     const kids = nodes.filter((n) => n.parent === agent)
+    if (c.meta?.hookId) used.add(c.meta.hookId)
+    for (const k of kids) if (k.kind === 'kb' && k.kbMode === 'inject') used.add(k.id)
     for (const p of c.response?.parts ?? []) {
       if (p.type !== 'tool_call') continue
       for (const k of kids) {
         if (k.kind === 'tool' && k.builtin === p.name) used.add(k.id)
         if (k.kind === 'skill' && p.name === 'load_skill' && p.args.name === slug(k.title)) used.add(k.id)
         if (k.kind === 'mcp' && p.name.startsWith(`${slug(k.title)}__`)) used.add(k.id)
+        if (k.kind === 'kb' && p.name === `search_${slug(k.title)}`) used.add(k.id)
       }
     }
   }

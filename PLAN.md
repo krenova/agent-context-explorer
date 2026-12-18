@@ -271,23 +271,22 @@ One JSON file, downloaded with **Save session** and opened with **Open session**
 
 ```json
 {
-  "format": "agent-context-explorer/session",
+  "format": "agent-context-explorer-session",
   "version": 1,
-  "saved_at": "2026-12-18T12:00:00Z",
-  "setup": { "orchestrator": { }, "subagents": [ ], "connections": [ ] },
-  "layout": { "orch": { "x": 400, "y": 200 } },
-  "knowledge": { "market-reports": [ { "name": "q3.md", "text": "..." } ] },
-  "turns": [ ]
+  "savedAt": "2026-12-18T12:00:00Z",
+  "setup": [ { "id": "orch", "kind": "orch", "x": 400, "y": 260 } ],
+  "connection": { "presetId": "openai", "protocol": "openai-chat", "baseUrl": "https://api.openai.com/v1", "model": "gpt-4.1" },
+  "turns": [ ],
+  "history": [ ]
 }
 ```
 
-- **Never saved:** API keys. Connections keep the provider, base URL and model only.
-- **On open:** the file is checked against `session/schema.ts`. It can be replayed read-only, or
-  continued with the user's own key.
-- **Setup only:** **Save setup** downloads just `setup` and `layout`, to share an architecture
-  without a conversation.
-- **Samples:** sample setups and sessions in `public/samples/` load with one click, and work with
-  no key for exploring.
+- `setup` is the whole graph: every node with its settings and canvas position (so the layout travels with it, including knowledge-base documents).
+- `turns` holds every API call exactly as recorded; `history` is the orchestrator's messages, so a conversation can carry on.
+- **Never saved:** API keys. The key is also scrubbed from the text if it ever appeared in a message. A test checks this.
+- **On open:** the file is checked in `session/io.ts` (`parseSession`); damaged or foreign files give a clear message. The setup, turns and history are restored; the user's own connection and key are left alone.
+- **Setup only:** **Save setup** and **Open setup** (Architecture tab) use the same file with no turns.
+- **Samples:** not built yet. Sample sessions for no-key exploring are a possible later addition.
 
 ---
 
@@ -326,10 +325,10 @@ The frontend is the current prototype ported to React components:
 | 1 | Connections | Both formats, MiniMax presets, calculator, loop, MCP client and test page; unit tests pass. **Built**; a live check with real keys is still needed. |
 | 1b | Live chat and inspector | **Built.** Chat with the orchestrator (calculator and clock tools), turn buttons, and a closable inspector: API calls, components, NEW markers and exact request and response. Checked with a mock provider in a real browser, light and dark. A content security policy is added at build time. |
 | 2a | Architecture canvas and real agents | **Built.** The Architecture tab (React Flow) edits one graph, and the agents are built from it. Sub-agents are tools on their parent with fresh history; skills load on demand; MCP tools come from real servers (Star Wars is in the sample); each API call is tagged with its agent and nested under the call that started it in the inspector. Checked in a real browser with a mock provider. Still to do from milestone 2: memory, limits, retries, knowledge bases and hooks. |
-| 2 | Engine | Sub-agents, skills, knowledge, memory, limits, retries, LLM-judge hooks and tracing, tested with mocked responses |
-| 3 | UI port | Conversation and Architecture tabs in React, driven by the engine and session files |
-| 4 | Session files and samples | Save and open work; samples run with no key in replay |
-| 5 | Publish | Live on GitHub Pages; student README |
+| 2 | Engine | **Built.** Memory strategies (everything, last N turns, token budget, summarise) for the orchestrator and remember-last-tasks for sub-agents; limits (API calls, tool calls, tokens); tool and MCP retries; knowledge bases (BM25, injected or as a search tool); LLM-judge hooks on the answer (retry, block, warn) or before tool calls. 55 tests with mocked responses. |
+| 3 | UI port | **Built.** Conversation, Architecture (with knowledge-base and hook nodes, and memory, limits and retries in the side panel) and Connection tabs, an inspector with a By API call and a Grouped by part view, and a text size control. Checked in a real browser with a mock provider, light and dark. |
+| 4 | Session files and samples | **Session files built** (Save and Open session, Save and Open setup). Sample sessions for no-key replay are not built. |
+| 5 | Publish | **Live** on GitHub Pages. Still to do: a live check with real provider keys, and a 3 to 5 person trial before class. |
 
 ---
 

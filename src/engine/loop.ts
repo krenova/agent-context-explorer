@@ -10,6 +10,16 @@ export interface ToolContext {
 
 export interface LoopTool extends ToolDef {
   run(args: Record<string, unknown>, ctx?: ToolContext): Promise<string>
+  /** How often this tool may fail before it is switched off for the rest of the run. Default 1. */
+  retries?: number
+}
+
+export interface RunLimits {
+  /** Always applies; default 8. */
+  maxApiCalls?: number
+  /** 0 or absent: no limit. */
+  maxToolCalls?: number
+  maxTokens?: number
 }
 
 export interface LoopResult {
@@ -17,7 +27,11 @@ export interface LoopResult {
   calls: CallRecord[]
   output: string
   stoppedBy: 'done' | 'limit' | 'error'
+  /** Which limit stopped the run. */
+  limitReason?: string
 }
+
+export const DEFAULT_TOOL_RETRIES = 1
 
 export async function runLoop(opts: {
   conn: Connection
@@ -25,8 +39,12 @@ export async function runLoop(opts: {
   system?: string
   history: Message[]
   userText: string
+  /** Extra text blocks sent in the first user message, after userText (e.g. knowledge base passages). */
+  userExtras?: string[]
   tools?: LoopTool[]
   settings?: ModelSettings
+  limits?: RunLimits
+  /** Same as limits.maxApiCalls; kept for simple callers. */
   maxApiCalls?: number
   fetchImpl?: typeof fetch
   signal?: AbortSignal
@@ -36,10 +54,20 @@ export async function runLoop(opts: {
   onCall?: (rec: CallRecord) => void
 }): Promise<LoopResult> {
   const tools = opts.tools ?? []
-  const messages: Message[] = [...opts.history, { role: 'user', parts: [{ type: 'text', text: opts.userText }] }]
+  const maxCalls = opts.limits?.maxApiCalls ?? opts.maxApiCalls ?? 8
+  const maxToolCalls = opts.limits?.maxToolCalls ?? 0
+  const maxTokens = opts.limits?.maxTokens ?? 0
+  const messages: Message[] = [
+    ...opts.history,
+    { role: 'user', parts: [{ type: 'text', text: opts.userText }, ...(opts.userExtras ?? []).map((text) => ({ type: 'text' as const, text }))] },
+  ]
   const calls: CallRecord[] = []
-  const max = opts.maxApiCalls ?? 8
-  while (calls.length < max) {
+  const failures = new Map<string, number>()
+  let toolsRun = 0
+  let tokens = 0
+  const stop = (limitReason: string): LoopResult => ({ messages, calls, output: '', stoppedBy: 'limit', limitReason })
+
+  while (calls.length < maxCalls) {
     const req: ModelRequest = {
       model: opts.model, system: opts.system, messages: [...messages],
       tools: tools.map(({ name, description, parameters }) => ({ name, description, parameters })),
@@ -50,23 +78,35 @@ export async function runLoop(opts: {
     calls.push(rec)
     opts.onCall?.(rec)
     if (!rec.response) return { messages, calls, output: '', stoppedBy: 'error' }
+    tokens += rec.response.usage.inputTokens + rec.response.usage.outputTokens
     messages.push({ role: 'assistant', parts: rec.response.parts })
     const toolCalls = rec.response.parts.filter((p) => p.type === 'tool_call')
     if (!toolCalls.length) {
       const output = rec.response.parts.filter((p) => p.type === 'text').map((p) => p.text).join('')
       return { messages, calls, output, stoppedBy: 'done' }
     }
+    if (maxTokens && tokens >= maxTokens) return stop(`the token limit (${maxTokens.toLocaleString()}) was reached`)
+    if (maxToolCalls && toolsRun + toolCalls.length > maxToolCalls) return stop(`the tool call limit (${maxToolCalls}) was reached`)
+    toolsRun += toolCalls.length
     const results = await Promise.all(toolCalls.map(async (c) => {
       const tool = tools.find((t) => t.name === c.name)
       if (!tool) return { type: 'tool_result' as const, callId: c.id, content: `Unknown tool: ${c.name}`, isError: true }
+      const allowed = tool.retries ?? DEFAULT_TOOL_RETRIES
+      if ((failures.get(c.name) ?? 0) > allowed) {
+        return { type: 'tool_result' as const, callId: c.id, content: `The tool ${c.name} has failed too many times and is switched off for this task. Answer without it.`, isError: true }
+      }
       try {
         const content = await tool.run(c.args, { runId: opts.meta?.runId ?? '', toolCallId: c.id })
         return { type: 'tool_result' as const, callId: c.id, content }
       } catch (e) {
-        return { type: 'tool_result' as const, callId: c.id, content: `Error: ${(e as Error).message}`, isError: true }
+        const n = (failures.get(c.name) ?? 0) + 1
+        failures.set(c.name, n)
+        const left = allowed + 1 - n
+        const note = left > 0 ? ` You may try again (${left} ${left === 1 ? 'try' : 'tries'} left).` : ' This tool is now switched off for this task.'
+        return { type: 'tool_result' as const, callId: c.id, content: `Error: ${(e as Error).message}.${note}`, isError: true }
       }
     }))
     messages.push({ role: 'user', parts: results })
   }
-  return { messages, calls, output: '', stoppedBy: 'limit' }
+  return stop(`the API call limit (${maxCalls}) was reached`)
 }

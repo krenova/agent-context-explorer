@@ -6,8 +6,11 @@ import { useSession } from './features/chat/useSession'
 import { ConnectionsPage } from './features/connections/ConnectionsPage'
 import { useConnection } from './features/connections/useConnection'
 import { Inspector } from './features/inspector/Inspector'
+import { TextSize } from './features/settings/TextSize'
 import { ThemeToggle } from './features/settings/ThemeToggle'
 import { TurnRail } from './features/turns/TurnRail'
+import { buildSession, download, parseSession, sessionFileName } from './engine/session/io'
+import { OpenFile } from './shared/OpenFile'
 import { ResizeHandle } from './shared/ResizeHandle'
 import { usePanelWidth } from './shared/usePanelWidth'
 
@@ -46,6 +49,18 @@ export default function App() {
                 className={`rounded-lg px-4 py-1.5 text-sm font-semibold ${tab === id ? 'bg-white shadow-sm dark:bg-zinc-950' : 'text-zinc-600 dark:text-zinc-400'}`}>{label}</button>
             ))}
           </nav>
+          <button className="btn-outline" title="Download the setup, the turns and every API call as a JSON file. Your API key is never included."
+            onClick={() => { const { turns, history } = session.snapshot(); download(sessionFileName('session'), buildSession({ setup: arch.nodes, turns, history, connection: { presetId: conn.s.presetId, protocol: conn.s.protocol, baseUrl: conn.s.baseUrl, model: conn.s.model } }, [conn.s.apiKey])) }}>
+            Save session
+          </button>
+          <OpenFile label="Open session" onText={(t) => {
+            try {
+              const f = parseSession(t)
+              arch.replace(f.setup); session.load(f.turns, f.history)
+              setSelected(null); setOpen(false); setTab('chat')
+            } catch (e) { alert(e instanceof Error ? e.message : String(e)) }
+          }} />
+          <TextSize />
           <ThemeToggle />
         </div>
       </header>

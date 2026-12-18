@@ -1,7 +1,7 @@
 // Splits one API call into the components the inspector shows. Pure functions, no React.
 import type { CallRecord, Message, ToolCallPart, ToolResultPart } from '../providers'
 
-export type ComponentKind = 'system' | 'tools' | 'history' | 'user' | 'tool' | 'response' | 'error'
+export type ComponentKind = 'system' | 'tools' | 'history' | 'memory' | 'user' | 'knowledge' | 'tool' | 'response' | 'error'
 
 export interface Component {
   id: string
@@ -38,6 +38,9 @@ export function buildComponents(call: CallRecord, prev: CallRecord | undefined, 
   if (req.tools?.length) {
     add({ id: 'tools', kind: 'tools', title: `Tool definitions (${req.tools.length})`, field: 'tools', content: json(req.tools), isNew: first })
   }
+  if (call.meta?.memoryNote) {
+    add({ id: 'memory', kind: 'memory', title: 'History trimmed by memory', field: 'memory', content: call.meta.memoryNote, isNew: first })
+  }
   if (historyLen > 0) {
     add({
       id: 'history', kind: 'history', title: 'Conversation history (earlier turns)',
@@ -46,8 +49,13 @@ export function buildComponents(call: CallRecord, prev: CallRecord | undefined, 
   }
   const userMsg = msgs[historyLen]
   if (userMsg) {
-    const text = userMsg.parts.flatMap((p) => (p.type === 'text' ? [p.text] : [])).join('\n')
-    add({ id: 'user', kind: 'user', title: call.meta?.parentRunId ? 'Task from orchestrator' : 'Your message', field: `messages[${historyLen}]`, content: text, isNew: first })
+    const texts = userMsg.parts.flatMap((p) => (p.type === 'text' ? [p.text] : []))
+    const isKb = (t: string) => t.startsWith('<knowledge name="')
+    const title = call.meta?.note ?? (call.meta?.parentRunId ? 'Task from orchestrator' : 'Your message')
+    add({ id: 'user', kind: 'user', title, field: `messages[${historyLen}]`, content: texts.filter((t) => !isKb(t)).join('\n'), isNew: first })
+    texts.filter(isKb).forEach((t, i) => {
+      add({ id: `knowledge-${i}`, kind: 'knowledge', title: `Knowledge injected: ${t.match(/^<knowledge name="([^"]*)"/)?.[1] ?? ''}`, field: `messages[${historyLen}]`, content: t, isNew: first })
+    })
   }
 
   // Each earlier assistant message with tool calls, paired with the results that followed it.
@@ -96,6 +104,8 @@ export function rawViews(call: CallRecord): { id: string; title: string; content
 /** One line saying what an API call did, for the call list. */
 export function summarize(call: CallRecord): string {
   if (call.error) return `failed: ${call.error.kind}`
+  if (call.meta?.purpose === 'hook_judge') return `judge: ${(call.response?.parts ?? []).flatMap((p) => (p.type === 'text' ? [p.text] : [])).join('').slice(0, 60)}`
+  if (call.meta?.purpose === 'memory_summary') return 'summary of earlier turns'
   const parts = call.response?.parts ?? []
   const tools = parts.filter((p): p is ToolCallPart => p.type === 'tool_call')
   if (tools.length) return `calls ${tools.map((t) => t.name).join(', ')}`

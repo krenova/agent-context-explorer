@@ -9,12 +9,26 @@ export interface ArchNodeData extends Record<string, unknown> {
 }
 export type ArchFlowNode = Node<ArchNodeData, 'arch'>
 
-const KIND_LABEL: Record<string, string> = { user: 'User', orch: 'Orchestrator', agent: 'Sub-agent', skill: 'Skill', tool: 'Tool', mcp: 'MCP server' }
+const KIND_LABEL: Record<string, string> = { user: 'User', orch: 'Orchestrator', agent: 'Sub-agent', skill: 'Skill', tool: 'Tool', mcp: 'MCP server', kb: 'Knowledge base', hook: 'Hook' }
 
 function sub(n: GNode): string {
   if (n.kind === 'mcp') { try { return new URL(n.url ?? '').host } catch { return n.url || 'no URL yet' } }
   if (n.kind === 'tool') return n.builtin ?? ''
+  if (n.kind === 'kb') return `${n.kbMode === 'inject' ? 'injected every turn' : 'searched as a tool'} · ${n.docs?.length ?? 0} doc${n.docs?.length === 1 ? '' : 's'}`
+  if (n.kind === 'hook') return `LLM judge · ${n.hookEvent === 'tool_call' ? 'before tool calls' : 'on the answer'} · ${n.onFail ?? 'retry'}`
   return n.desc
+}
+
+/** A short line of settings that differ from the defaults, shown under the name of an agent. */
+function badges(n: GNode): string {
+  if (n.kind !== 'orch' && n.kind !== 'agent') return ''
+  const m = n.memory, l = n.limits, out: string[] = []
+  if (n.kind === 'agent' && m?.betweenTasks === 'remember_last') out.push(`remembers ${m.rememberTasks} tasks`)
+  if (m && m.strategy !== 'all') out.push(m.strategy === 'last_n' ? `last ${m.turns} turns` : m.strategy === 'summarise' ? 'summarises' : `≤${m.tokens} tok memory`)
+  if (l && l.maxApiCalls !== 8) out.push(`≤${l.maxApiCalls} calls`)
+  if (l?.maxToolCalls) out.push(`≤${l.maxToolCalls} tool calls`)
+  if (l?.maxTokens) out.push(`≤${l.maxTokens} tok`)
+  return out.join(' · ')
 }
 
 const SIDES = [[Position.Top, 't'], [Position.Bottom, 'b'], [Position.Left, 'l'], [Position.Right, 'r']] as const
@@ -27,7 +41,7 @@ export function ArchNode({ data, selected }: NodeProps<ArchFlowNode>) {
       className={`relative w-[200px] rounded-xl border px-3 py-2 shadow-sm transition-opacity ${
         big ? 'border-zinc-900 bg-zinc-900 text-white dark:border-zinc-200 dark:bg-zinc-100 dark:text-zinc-900'
           : 'border-zinc-300 bg-white text-zinc-900 dark:border-zinc-700 dark:bg-zinc-900 dark:text-zinc-100'} ${
-        n.kind === 'skill' ? 'border-dashed' : ''} ${selected ? 'ring-2 ring-indigo-500 ring-offset-2 ring-offset-transparent' : ''} ${dim ? 'opacity-40' : ''}`}
+        n.kind === 'skill' || n.kind === 'hook' ? 'border-dashed' : ''} ${selected ? 'ring-2 ring-indigo-500 ring-offset-2 ring-offset-transparent' : ''} ${dim ? 'opacity-40' : ''}`}
     >
       {SIDES.map(([pos, id]) => <Handle key={id} id={id} type="source" position={pos} isConnectable={false} className="!h-1.5 !w-1.5 !border-0 !bg-transparent" />)}
       <div className="flex items-center justify-between gap-2">
@@ -36,6 +50,7 @@ export function ArchNode({ data, selected }: NodeProps<ArchFlowNode>) {
       </div>
       <div className="truncate text-sm font-semibold">{n.title}</div>
       <div className={`truncate text-[11px] ${big ? 'text-zinc-400 dark:text-zinc-500' : 'text-zinc-500'}`}>{sub(n)}</div>
+      {badges(n) && <div className="truncate text-[10px] text-indigo-300 dark:text-indigo-600">{badges(n)}</div>}
     </div>
   )
 }

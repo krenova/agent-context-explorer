@@ -29,6 +29,14 @@ export interface CallMeta {
   parentToolCallId?: string
   /** Messages in this run's history before its own first message. */
   historyLen: number
+  /** What this call is for. Absent means an ordinary agent call. */
+  purpose?: 'hook_judge' | 'memory_summary'
+  /** The hook node a judge call belongs to. */
+  hookId?: string
+  /** Names this call's first message when it is not a plain user message, e.g. a validation retry. */
+  note?: string
+  /** Set when a memory strategy trimmed the history before this run, e.g. "last 2 turns: kept 4 of 10 messages". */
+  memoryNote?: string
 }
 
 export interface CallRecord {

@@ -7,6 +7,8 @@ import { useEffect, useMemo, useState } from 'react'
 import { edgesOf, NODE_H, NODE_W, specFromGraph, usedNodeIds, validate } from '../../engine/setup/derive'
 import { HOST_KINDS, type GNode, type NodeKind } from '../../engine/setup/types'
 import type { Turn } from '../../engine/tracing/model'
+import { buildSession, download, parseSession, sessionFileName } from '../../engine/session/io'
+import { OpenFile } from '../../shared/OpenFile'
 import { ResizeHandle } from '../../shared/ResizeHandle'
 import { usePanelWidth } from '../../shared/usePanelWidth'
 import { ArchNode, type ArchFlowNode } from './ArchNode'
@@ -44,9 +46,10 @@ function useDark() {
 
 const PALETTE: { kind: NodeKind; label: string }[] = [
   { kind: 'agent', label: 'Sub-agent' }, { kind: 'skill', label: 'Skill' }, { kind: 'tool', label: 'Tool' }, { kind: 'mcp', label: 'MCP server' },
+  { kind: 'kb', label: 'Knowledge base' }, { kind: 'hook', label: 'Hook' },
 ]
 
-const DASH: Record<string, string | undefined> = { prompt: undefined, task: undefined, tool: undefined, mcp: '2 4', skill: '6 4' }
+const DASH: Record<string, string | undefined> = { prompt: undefined, task: undefined, tool: undefined, mcp: '2 4', skill: '6 4', kb: '1 4', hook: '8 3 2 3' }
 
 /** Which sides of the two nodes the line should leave from and arrive at. */
 function sides(a: GNode, b: GNode) {
@@ -77,7 +80,7 @@ function Canvas({ arch, turn }: { arch: Architecture; turn: Turn | null }) {
     const marker = { type: MarkerType.ArrowClosed, color, width: 16, height: 16 }
     return {
       id: e.id, source: e.source, target: e.target, sourceHandle: sd.s, targetHandle: sd.t,
-      markerStart: marker, markerEnd: marker, label: focus || hot ? e.label : undefined, animated: hot,
+      markerStart: e.arrows === 'none' ? undefined : marker, markerEnd: e.arrows === 'both' ? marker : undefined, label: focus || hot ? e.label : undefined, animated: hot,
       style: { stroke: color, strokeWidth: hot ? 2 : 1.5, strokeDasharray: DASH[e.kind] },
       labelStyle: { fontSize: 11, fill: dark ? '#d4d4d8' : '#52525b' },
       labelBgStyle: { fill: dark ? '#18181b' : '#fafafa' },
@@ -92,7 +95,7 @@ function Canvas({ arch, turn }: { arch: Architecture; turn: Turn | null }) {
     const g = nodes.find((n) => n.id === node.id)
     if (!g) return
     const patch: Partial<GNode> = { x: Math.round(node.position.x), y: Math.round(node.position.y) }
-    if (['skill', 'tool', 'mcp'].includes(g.kind)) {
+    if (['skill', 'tool', 'mcp', 'kb', 'hook'].includes(g.kind)) {
       const host = hostAt(node.position.x + NODE_W / 2, node.position.y + NODE_H / 2, g.id)
       if (host && host.id !== g.parent) patch.parent = host.id
     }
@@ -143,6 +146,10 @@ function Toolbar({ arch, onConfig, config, canvasKey, refit }: { arch: Architect
       <button className="btn-outline" onClick={() => { arch.tidyUp(); refit() }}>Tidy</button>
       <button className="btn-outline" onClick={refit}>Fit</button>
       <button className={config ? 'btn' : 'btn-outline'} onClick={onConfig}>Config</button>
+      <button className="btn-outline" onClick={() => download(sessionFileName('setup'), buildSession({ setup: arch.nodes, turns: [], history: [] }))}>Save setup</button>
+      <OpenFile label="Open setup" onText={(t) => {
+        try { arch.replace(parseSession(t).setup); refit() } catch (e) { alert(e instanceof Error ? e.message : String(e)) }
+      }} />
       <button className="btn-outline" onClick={() => { if (confirm('Replace the architecture with the sample?')) { arch.reset(); refit() } }}>Reset sample</button>
     </div>
   )
