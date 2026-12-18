@@ -12,12 +12,20 @@ const MCP_PRESETS = [
 
 const json = (v: unknown) => JSON.stringify(v, null, 2)
 
-export function ConnectionsPage() {
-  const { s, set, choosePreset } = useConnection()
+export function ConnectionsPage({ conn }: { conn: ReturnType<typeof useConnection> }) {
+  const { s, set, choosePreset } = conn
   const preset = PRESETS.find((p) => p.id === s.presetId)
   const [busy, setBusy] = useState(false)
   const [calls, setCalls] = useState<CallRecord[]>([])
   const [summary, setSummary] = useState('')
+
+  /** Clears the key everywhere it could be held: the form, this tab's storage and the device's storage. */
+  function forgetKey() {
+    sessionStorage.removeItem('ace-api-key')
+    localStorage.removeItem('ace-api-key')
+    set({ apiKey: '', rememberKey: false })
+    setCalls([]); setSummary('Key forgotten.')
+  }
 
   async function test(withTool: boolean) {
     setBusy(true); setCalls([]); setSummary('')
@@ -70,6 +78,9 @@ export function ConnectionsPage() {
               value={s.apiKey} onChange={(e) => set({ apiKey: e.target.value })} />
           </label>
         </div>
+        <label className="grid gap-1 text-sm">Orchestrator instructions (system prompt)
+          <textarea className="field min-h-20" value={s.instructions} onChange={(e) => set({ instructions: e.target.value })} />
+        </label>
         <div className="label">Generation settings</div>
         <div className="grid gap-3 sm:grid-cols-3">
           <label className="grid gap-1 text-sm">Max tokens
@@ -117,12 +128,13 @@ export function ConnectionsPage() {
         )}
         <label className="flex items-center gap-2 text-sm text-zinc-600 dark:text-zinc-400">
           <input type="checkbox" checked={s.rememberKey} onChange={(e) => set({ rememberKey: e.target.checked })} />
-          Remember the key on this device (otherwise it is forgotten when the tab closes)
+          Remember the key on this device (otherwise it is forgotten when the tab closes). Not for shared computers.
         </label>
         {preset?.note && <p className="text-xs text-zinc-500">{preset.note}</p>}
-        <div className="flex gap-2">
+        <div className="flex flex-wrap gap-2">
           <button className="btn" disabled={busy || !s.model} onClick={() => test(false)}>Test connection</button>
           <button className="btn-outline" disabled={busy || !s.model} onClick={() => test(true)}>Test tool call (calculator)</button>
+          <button className="btn-outline" disabled={!s.apiKey && !s.rememberKey} onClick={forgetKey}>Forget key</button>
         </div>
         {summary && <p className="text-sm" data-testid="summary">{summary}</p>}
         {calls.map((c, i) => <CallView key={i} n={i + 1} c={c} />)}

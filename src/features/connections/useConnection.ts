@@ -10,11 +10,16 @@ export interface ConnectionSettings {
   rememberKey: boolean
   headerStyle: HeaderStyle
   effortParam: EffortParam
+  /** The orchestrator's system instructions. */
+  instructions: string
   /** Empty string = not sent (provider default). */
   maxTokens: string
   thinking: ThinkingMode | ''
   effort: Effort | ''
 }
+
+export const DEFAULT_INSTRUCTIONS =
+  'You are a helpful assistant in a teaching demo. Use the calculator tool for any arithmetic and get_current_time for the date or time. Keep answers short.'
 
 const SETTINGS_KEY = 'ace-connection'
 const KEY_KEY = 'ace-api-key'
@@ -23,7 +28,7 @@ function load(): ConnectionSettings {
   const p = PRESETS[0]
   const base: ConnectionSettings = {
     presetId: p.id, protocol: p.protocol, baseUrl: p.baseUrl, model: p.models[0] ?? '', apiKey: '', rememberKey: false,
-    headerStyle: p.headerStyle ?? 'standard', effortParam: p.effortParam ?? 'reasoning_effort', maxTokens: '', thinking: '', effort: '',
+    headerStyle: p.headerStyle ?? 'standard', effortParam: p.effortParam ?? 'reasoning_effort', instructions: DEFAULT_INSTRUCTIONS, maxTokens: '', thinking: '', effort: '',
   }
   try {
     const saved = JSON.parse(localStorage.getItem(SETTINGS_KEY) ?? 'null') as Partial<ConnectionSettings> | null

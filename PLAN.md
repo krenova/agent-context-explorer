@@ -322,6 +322,7 @@ The frontend is the current prototype ported to React components:
 | # | Milestone | Done when |
 |---|---|---|
 | 1 | Connections | Both formats, MiniMax presets, calculator, loop, MCP client and test page; unit tests pass. **Built**; a live check with real keys is still needed. |
+| 1b | Live chat and inspector | **Built.** Chat with the orchestrator (calculator and clock tools), turn buttons, and a closable inspector: API calls, components, NEW markers and exact request and response. Checked with a mock provider in a real browser, light and dark. A content security policy is added at build time. |
 | 2 | Engine | Sub-agents, skills, knowledge, memory, limits, retries, LLM-judge hooks and tracing, tested with mocked responses |
 | 3 | UI port | Conversation and Architecture tabs in React, driven by the engine and session files |
 | 4 | Session files and samples | Save and open work; samples run with no key in replay |
@@ -348,6 +349,7 @@ The frontend is the current prototype ported to React components:
 
 - **CORS can change:** a provider can block browser calls at any time, as OpenAI briefly did twice.
   The Custom base URL allows a proxy fallback.
+- **Where the key is held:** by default in `sessionStorage` (this tab only; cleared when it closes). With "Remember" it goes in `localStorage`, which every page on the same origin can read, and on GitHub Pages that origin is `<username>.github.io`, shared by all of that user's Pages sites. A **Forget key** button clears both. Scripts on the page itself and browser extensions can always read the key.
 - **Keys in a browser:** they are visible to the page and to browser extensions. That is fine for
   a user's own key on their own machine, so we advise project keys with spend limits.
 - **Public MCP servers:** they may change or go offline. The two starters can be swapped easily.

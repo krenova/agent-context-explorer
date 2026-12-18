@@ -22,8 +22,10 @@ npm run build      # production build in dist/
 
 ## Status
 
-Milestone 1 (connections) is in place: OpenAI and Anthropic formats, MiniMax presets for both,
-a calculator tool, a small agent loop and an MCP client, with a test page. See `PLAN.md`.
+Built so far: OpenAI and Anthropic formats (MiniMax and OpenRouter presets), a small agent loop with
+calculator and clock tools, an MCP client, and a Conversation tab with turn buttons and a context
+inspector that shows every API call exactly as sent and received. Next: the architecture canvas, then
+sub-agents, memory, limits and session files. See `PLAN.md`.
 
 ## Advice for students
 
