@@ -97,23 +97,52 @@ export function usedNodeIds(nodes: GNode[], calls: import('../providers').CallRe
   return used
 }
 
-/** Default positions: user on the left, orchestrator in the middle, agents in a column, each agent's own items to its right. */
+export const NODE_W = 200
+/** Height used for spacing. Real nodes are about 70 high, so this leaves a small gap. */
+export const NODE_H = 80
+const GAP = 24
+
+const overlaps = (a: { x: number; y: number }, b: { x: number; y: number }, gap = GAP) =>
+  a.x < b.x + NODE_W + gap && b.x < a.x + NODE_W + gap && a.y < b.y + NODE_H + gap && b.y < a.y + NODE_H + gap
+
+/** The nearest free spot at or below (x, y), so a new node never lands on top of another. */
+export function freeSpot(nodes: GNode[], x: number, y: number): { x: number; y: number } {
+  let p = { x, y }
+  for (let i = 0; i < 60 && nodes.some((n) => overlaps(p, n)); i++) p = { x, y: p.y + NODE_H + GAP }
+  return p
+}
+
+/**
+ * Default positions, built so that nothing overlaps:
+ * the orchestrator's own items sit in a row at the top, the sub-agents form a column below that row,
+ * each sub-agent has its own items stacked to its right, and the orchestrator and user are centred on the column.
+ */
 export function tidy(nodes: GNode[]): GNode[] {
   const pos = new Map<string, { x: number; y: number }>()
   const orch = nodes.find((n) => n.kind === 'orch')
   const user = nodes.find((n) => n.kind === 'user')
   const agents = nodes.filter((n) => n.kind === 'agent')
-  const rowH = (a: GNode) => Math.max(240, nodes.filter((k) => k.parent === a.id).length * 84 + 60)
-  const total = agents.reduce((s, a) => s + rowH(a), 0)
-  const oy = Math.max(300, 100 + total / 2 - 40)
-  if (orch) pos.set(orch.id, { x: 400, y: oy })
-  if (user) pos.set(user.id, { x: 40, y: oy })
-  if (orch) nodes.filter((n) => n.parent === orch.id && n.kind !== 'agent').forEach((k, i) => pos.set(k.id, { x: 400 + i * 240, y: oy - 200 }))
-  let y = 100
+  const ORCH_X = 400
+  const AGENT_X = ORCH_X + NODE_W + 160
+  const KID_X = AGENT_X + NODE_W + 100
+  const STEP = NODE_H + GAP
+  const own = orch ? nodes.filter((n) => n.parent === orch.id && n.kind !== 'agent') : []
+
+  let top = 60
+  own.forEach((k, i) => pos.set(k.id, { x: ORCH_X + i * (NODE_W + 40), y: top }))
+  if (own.length) top += NODE_H + 100
+
+  let y = top
   for (const a of agents) {
-    pos.set(a.id, { x: 800, y: y + 60 })
-    nodes.filter((k) => k.parent === a.id).forEach((k, j) => pos.set(k.id, { x: 1100, y: y + 20 + j * 84 }))
-    y += rowH(a)
+    const kids = nodes.filter((k) => k.parent === a.id)
+    const height = Math.max(NODE_H, kids.length * STEP - GAP)
+    pos.set(a.id, { x: AGENT_X, y: y + (height - NODE_H) / 2 })
+    kids.forEach((k, j) => pos.set(k.id, { x: KID_X, y: y + j * STEP }))
+    y += height + 70
   }
+  const bottom = Math.max(top + NODE_H, y - 70)
+  const oy = Math.max(top, Math.round((top + bottom) / 2 - NODE_H / 2))
+  if (orch) pos.set(orch.id, { x: ORCH_X, y: oy })
+  if (user) pos.set(user.id, { x: 40, y: oy })
   return nodes.map((n) => ({ ...n, ...(pos.get(n.id) ?? {}) }))
 }

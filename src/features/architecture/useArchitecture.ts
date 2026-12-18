@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from 'react'
 import { sampleGraph } from '../../engine/setup/sample'
-import { tidy } from '../../engine/setup/derive'
+import { freeSpot, tidy } from '../../engine/setup/derive'
 import { HOST_KINDS, type GNode, type NodeKind } from '../../engine/setup/types'
 import { BUILTIN_TOOLS } from '../../engine/tools/registry'
 
@@ -42,15 +42,15 @@ function defaults(kind: NodeKind, nodes: GNode[], id: string): Omit<GNode, 'x' |
   }
 }
 
-/** Where a new node goes, next to its host and clear of the host's other items. */
+/** Where a new node goes: next to its host, on the first spot that does not touch another node. */
 function placeNear(host: GNode, kind: NodeKind, nodes: GNode[]) {
   const kids = nodes.filter((n) => n.parent === host.id)
   if (kind === 'agent') {
     const agents = nodes.filter((n) => n.kind === 'agent')
-    return { x: 800, y: agents.length ? Math.max(...agents.map((a) => a.y)) + 260 : host.y }
+    return freeSpot(nodes, agents[0]?.x ?? host.x + 360, agents.length ? Math.max(...agents.map((a) => a.y)) + 140 : host.y)
   }
-  if (host.kind === 'orch') return { x: host.x + kids.filter((k) => k.kind !== 'agent').length * 240, y: host.y - 200 }
-  return { x: host.x + 300, y: host.y - 40 + kids.length * 84 }
+  if (host.kind === 'orch') return freeSpot(nodes, host.x + kids.filter((k) => k.kind !== 'agent').length * 240, host.y - 220)
+  return freeSpot(nodes, host.x + 300, host.y - 40 + kids.length * 100)
 }
 
 export function useArchitecture() {

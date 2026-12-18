@@ -134,3 +134,32 @@ describe('canvas helpers', () => {
     expect(new Set(t.map((n) => `${n.x},${n.y}`)).size).toBe(t.length)
   })
 })
+
+import { freeSpot, NODE_H, NODE_W } from '../setup/derive'
+import type { GNode } from '../setup/types'
+
+const overlap = (a: GNode, b: GNode) => a.x < b.x + NODE_W && b.x < a.x + NODE_W && a.y < b.y + NODE_H && b.y < a.y + NODE_H
+const anyOverlap = (ns: GNode[]) => ns.some((a, i) => ns.slice(i + 1).some((b) => overlap(a, b)))
+const mk = (id: string, kind: GNode['kind'], parent?: string): GNode => ({ id, kind, title: id, desc: 'd', parent, x: 0, y: 0, builtin: kind === 'tool' ? 'calculator' : undefined })
+
+describe('tidy never overlaps', () => {
+  it('sample', () => expect(anyOverlap(tidy(sampleGraph()))).toBe(false))
+  it('a big graph: 5 orchestrator items, 4 agents with 0 to 5 items each', () => {
+    const g: GNode[] = [mk('user', 'user'), mk('orch', 'orch')]
+    for (let i = 0; i < 5; i++) g.push(mk(`o${i}`, i % 2 ? 'skill' : 'tool', 'orch'))
+    for (let a = 0; a < 4; a++) {
+      g.push(mk(`A${a}`, 'agent', 'orch'))
+      for (let k = 0; k < a + 2 - (a === 3 ? 2 : 0) + (a === 1 ? 3 : 0); k++) g.push(mk(`A${a}k${k}`, 'mcp', `A${a}`))
+    }
+    const t = tidy(g)
+    expect(t.length).toBe(g.length)
+    expect(anyOverlap(t)).toBe(false)
+  })
+  it('freeSpot moves a new node off an occupied place', () => {
+    const t = tidy(sampleGraph())
+    const o = t.find((n) => n.id === 'orch')!
+    const p = freeSpot(t, o.x, o.y)
+    expect(overlap({ ...o, ...p, id: 'new' }, o)).toBe(false)
+    expect(t.some((n) => overlap({ ...o, ...p, id: 'new' }, n))).toBe(false)
+  })
+})

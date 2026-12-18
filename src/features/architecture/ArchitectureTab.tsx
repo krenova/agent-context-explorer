@@ -1,10 +1,10 @@
 import {
   Background, BackgroundVariant, ConnectionMode, Controls, MarkerType, ReactFlow, ReactFlowProvider, useReactFlow,
-  type Edge, type OnNodeDrag,
+  type Edge, type OnNodeDrag, type ReactFlowInstance,
 } from '@xyflow/react'
 import '@xyflow/react/dist/style.css'
 import { useEffect, useMemo, useState } from 'react'
-import { edgesOf, specFromGraph, usedNodeIds, validate } from '../../engine/setup/derive'
+import { edgesOf, NODE_H, NODE_W, specFromGraph, usedNodeIds, validate } from '../../engine/setup/derive'
 import { HOST_KINDS, type GNode, type NodeKind } from '../../engine/setup/types'
 import type { Turn } from '../../engine/tracing/model'
 import { ResizeHandle } from '../../shared/ResizeHandle'
@@ -14,8 +14,23 @@ import { NodePanel } from './NodePanel'
 import type { Architecture } from './useArchitecture'
 
 const nodeTypes = { arch: ArchNode }
-const NODE_W = 200
-const NODE_H = 70
+/** Space in pixels kept between the diagram and every edge of the canvas when fitting. */
+const FIT_MARGIN = 56
+
+/** Zooms and centres the diagram so that all nodes are visible with a clear margin on every side. */
+function fitDiagram(rf: ReactFlowInstance<ArchFlowNode>, animate = true) {
+  const el = document.querySelector('.react-flow')
+  const nodes = rf.getNodes()
+  if (!el || !nodes.length) return
+  const { width: W, height: H } = el.getBoundingClientRect()
+  const b = rf.getNodesBounds(nodes)
+  if (!b.width || !b.height || W <= 2 * FIT_MARGIN || H <= 2 * FIT_MARGIN) return
+  const zoom = Math.min((W - 2 * FIT_MARGIN) / b.width, (H - 2 * FIT_MARGIN) / b.height, 1.2)
+  void rf.setViewport(
+    { zoom, x: (W - b.width * zoom) / 2 - b.x * zoom, y: (H - b.height * zoom) / 2 - b.y * zoom },
+    { duration: animate ? 250 : 0 },
+  )
+}
 
 function useDark() {
   const [dark, setDark] = useState(() => document.documentElement.classList.contains('dark'))
@@ -97,7 +112,8 @@ function Canvas({ arch, turn }: { arch: Architecture; turn: Turn | null }) {
   return (
     <ReactFlow<ArchFlowNode>
       nodes={flowNodes} edges={flowEdges} nodeTypes={nodeTypes} className={dark ? 'dark' : 'light'}
-      connectionMode={ConnectionMode.Loose} nodesConnectable={false} elementsSelectable fitView fitViewOptions={{ padding: 0.15 }}
+      connectionMode={ConnectionMode.Loose} nodesConnectable={false} elementsSelectable
+      onInit={(inst) => setTimeout(() => fitDiagram(inst, false), 80)}
       minZoom={0.3} maxZoom={1.8} deleteKeyCode={null} proOptions={{ hideAttribution: true }}
       onNodeClick={(_e, n) => setSelectedId(n.id)} onPaneClick={() => setSelectedId(null)}
       onNodeDragStop={onNodeDragStop}
@@ -133,13 +149,13 @@ function Toolbar({ arch, onConfig, config, canvasKey, refit }: { arch: Architect
 }
 
 function Inner({ arch, turn }: { arch: Architecture; turn: Turn | null }) {
-  const rf = useReactFlow()
+  const rf = useReactFlow<ArchFlowNode>()
   const [config, setConfig] = useState(false)
   const panel = usePanelWidth('ace-w-archpanel', 340, 260, 640)
   const selected = arch.nodes.find((n) => n.id === arch.selectedId) ?? null
   const problems = useMemo(() => validate(arch.nodes), [arch.nodes])
   const spec = useMemo(() => specFromGraph(arch.nodes), [arch.nodes])
-  const refit = () => setTimeout(() => rf.fitView({ padding: 0.15, duration: 250 }), 50)
+  const refit = () => setTimeout(() => fitDiagram(rf), 80)
 
   return (
     <div className="flex h-full min-h-0 flex-col gap-3">
