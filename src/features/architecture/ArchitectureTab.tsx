@@ -96,7 +96,7 @@ function Canvas({ arch, turn }: { arch: Architecture; turn: Turn | null }) {
 
   return (
     <ReactFlow<ArchFlowNode>
-      nodes={flowNodes} edges={flowEdges} nodeTypes={nodeTypes} className={dark ? "dark" : ""}
+      nodes={flowNodes} edges={flowEdges} nodeTypes={nodeTypes} className={dark ? 'dark' : 'light'}
       connectionMode={ConnectionMode.Loose} nodesConnectable={false} elementsSelectable fitView fitViewOptions={{ padding: 0.15 }}
       minZoom={0.3} maxZoom={1.8} deleteKeyCode={null} proOptions={{ hideAttribution: true }}
       onNodeClick={(_e, n) => setSelectedId(n.id)} onPaneClick={() => setSelectedId(null)}
