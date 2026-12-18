@@ -3,7 +3,6 @@
 @theme {
   --font-sans: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
   --font-display: "Outfit", system-ui, sans-serif;
-  --color-accent: #4f46e5;
 }
 
 @custom-variant dark (&:where(.dark, .dark *));
@@ -36,7 +35,7 @@ body { @apply bg-zinc-50 text-zinc-900 dark:bg-zinc-950 dark:text-zinc-100 antia
 .md ul { list-style: disc; padding-left: 1.4em } .md ol { list-style: decimal; padding-left: 1.6em }
 .md li { margin: .2em 0 } .md li > p { margin: .2em 0 }
 .md li:has(> input[type=checkbox]) { list-style: none; margin-left: -1.2em }
-.md a { color: #4f46e5; text-decoration: underline } .dark .md a { color: #a5b4fc }
+.md a { color: var(--color-indigo-600); text-decoration: underline } .dark .md a { color: var(--color-indigo-300) }
 .md blockquote { border-left: 3px solid #d4d4d8; padding-left: .8em; color: #52525b } .dark .md blockquote { border-color: #3f3f46; color: #a1a1aa }
 .md hr { border-color: #e4e4e7; margin: 1em 0 } .dark .md hr { border-color: #27272a }
 .md table { border-collapse: collapse; font-size: .92em }
@@ -49,3 +48,44 @@ body { @apply bg-zinc-50 text-zinc-900 dark:bg-zinc-950 dark:text-zinc-100 antia
 .md .md-mermaid { border: 1px solid #e4e4e7; border-radius: .5em; padding: .6em; background: #fff } .dark .md .md-mermaid { border-color: #27272a; background: #18181b }
 .md .md-mermaid svg { max-width: 100%; height: auto; margin: 0 auto }
 .md .katex-display { overflow-x: auto; overflow-y: hidden; padding: .2em 0 }
+
+/* Accent colours. The app is written with Tailwind "indigo" classes; each accent swaps the indigo shades. */
+[data-accent="blue"] {
+  --color-indigo-50: oklch(97% 0.014 254.604);
+  --color-indigo-100: oklch(93.2% 0.032 255.585);
+  --color-indigo-200: oklch(88.2% 0.059 254.128);
+  --color-indigo-300: oklch(80.9% 0.105 251.813);
+  --color-indigo-400: oklch(70.7% 0.165 254.624);
+  --color-indigo-500: oklch(62.3% 0.214 259.815);
+  --color-indigo-600: oklch(54.6% 0.245 262.881);
+  --color-indigo-700: oklch(48.8% 0.243 264.376);
+  --color-indigo-800: oklch(42.4% 0.199 265.638);
+  --color-indigo-900: oklch(37.9% 0.146 265.522);
+  --color-indigo-950: oklch(28.2% 0.091 267.935);
+}
+[data-accent="teal"] {
+  --color-indigo-50: oklch(98.4% 0.014 180.72);
+  --color-indigo-100: oklch(95.3% 0.051 180.801);
+  --color-indigo-200: oklch(91% 0.096 180.426);
+  --color-indigo-300: oklch(85.5% 0.138 181.071);
+  --color-indigo-400: oklch(70.4% 0.14 182.503);
+  --color-indigo-500: oklch(60% 0.118 184.704);
+  --color-indigo-600: oklch(51.1% 0.096 186.391);
+  --color-indigo-700: oklch(43.7% 0.078 188.216);
+  --color-indigo-800: oklch(38.6% 0.063 188.416);
+  --color-indigo-900: oklch(27.7% 0.046 192.524);
+  --color-indigo-950: oklch(27.7% 0.046 192.524);
+}
+[data-accent="rose"] {
+  --color-indigo-50: oklch(96.9% 0.015 12.422);
+  --color-indigo-100: oklch(94.1% 0.03 12.58);
+  --color-indigo-200: oklch(89.2% 0.058 10.001);
+  --color-indigo-300: oklch(81% 0.117 11.638);
+  --color-indigo-400: oklch(71.2% 0.194 13.428);
+  --color-indigo-500: oklch(64.5% 0.246 16.439);
+  --color-indigo-600: oklch(58.6% 0.253 17.585);
+  --color-indigo-700: oklch(51.4% 0.222 16.935);
+  --color-indigo-800: oklch(45.5% 0.188 13.697);
+  --color-indigo-900: oklch(41% 0.159 10.272);
+  --color-indigo-950: oklch(27.1% 0.105 12.094);
+}

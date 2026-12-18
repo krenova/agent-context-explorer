@@ -324,6 +324,18 @@ Answers in the chat are rendered as Markdown (`src/shared/markdown/Markdown.tsx`
 
 The orchestrator node has **Ask for formatted replies** (on by default). It adds a short paragraph to the orchestrator's system prompt about Markdown, LaTeX and mermaid; it is visible in the inspector like the rest of the prompt. Sub-agents do not get it, because only the orchestrator talks to the user.
 
+### Settings (built)
+
+A gear at the top right opens Settings, a panel that slides in from the right, with three sections:
+
+- **Connection:** provider, format, base URL, model, API key, "Remember the key" and **Forget key**, the connection and tool-call tests, and the MCP server test.
+- **Generation:** max tokens, thinking, effort, streaming and "Show thinking".
+- **Appearance:** theme (Light, Dark, or Auto, which follows the computer), accent colour (indigo, blue, teal, rose; chosen for contrast in light and dark), and text size.
+
+A status pill in the header shows the provider and model (green) or "No API key" (red) and opens the Connection section. Settings open by themselves on the first visit, when there is no key. The panel closes with Esc or a click outside, and keeps keyboard focus inside while open. Save and Open session stay in the header. The Connection tab is gone; the app has two tabs, Conversation and Architecture. All choices are saved on the device.
+
+Accent colours work by swapping the shades of the one colour family the app uses for highlights (`[data-accent]` in `index.css`), so every highlight follows the choice, including the canvas arrows.
+
 ---
 
 ## 10. Deployment

@@ -12,73 +12,11 @@ const MCP_PRESETS = [
 
 const json = (v: unknown) => JSON.stringify(v, null, 2)
 
-export function ConnectionsPage({ conn }: { conn: ReturnType<typeof useConnection> }) {
-  const { s, set, choosePreset } = conn
-  const preset = PRESETS.find((p) => p.id === s.presetId)
-  const [busy, setBusy] = useState(false)
-  const [calls, setCalls] = useState<CallRecord[]>([])
-  const [summary, setSummary] = useState('')
-
-  /** Clears the key everywhere it could be held: the form, this tab's storage and the device's storage. */
-  function forgetKey() {
-    sessionStorage.removeItem('ace-api-key')
-    localStorage.removeItem('ace-api-key')
-    set({ apiKey: '', rememberKey: false })
-    setCalls([]); setSummary('Key forgotten.')
-  }
-
-  async function test(withTool: boolean) {
-    setBusy(true); setCalls([]); setSummary('')
-    try {
-      const r = await runLoop({
-        conn: { protocol: s.protocol, baseUrl: s.baseUrl, apiKey: s.apiKey, headerStyle: s.headerStyle, effortParam: s.effortParam },
-        settings: toModelSettings(s),
-        model: s.model,
-        system: 'You are a connection test. Answer in one short sentence.',
-        history: [],
-        userText: withTool ? 'Use the calculator to work out (17.5 * 4) - 2^5, then give the answer.' : 'Say hello and name the model you are.',
-        tools: withTool ? [calculator] : [],
-        maxApiCalls: 4,
-      })
-      setCalls(r.calls)
-      const last = r.calls.at(-1)
-      setSummary(r.stoppedBy === 'done' ? `Connected. ${r.calls.length} API call(s). Answer: ${r.output}`
-        : r.stoppedBy === 'limit' ? 'Stopped at the 4-call limit.'
-        : `Failed: ${last?.error?.message ?? 'unknown error'}`)
-    } finally {
-      setBusy(false)
-    }
-  }
-
+/** Generation settings: how the model is asked to answer. Shown as its own section in Settings. */
+export function GenerationSettings({ conn }: { conn: ReturnType<typeof useConnection> }) {
+  const { s, set } = conn
   return (
-    <div className="grid gap-6">
-      <section className="card grid gap-4 p-5">
-        <div className="label">Model provider</div>
-        <div className="grid gap-3 sm:grid-cols-2">
-          <label className="grid gap-1 text-sm">Provider
-            <select className="field" value={s.presetId} onChange={(e) => choosePreset(e.target.value)}>
-              {PRESETS.map((p) => <option key={p.id} value={p.id}>{p.label}</option>)}
-            </select>
-          </label>
-          <label className="grid gap-1 text-sm">Format
-            <select className="field" value={s.protocol} onChange={(e) => set({ protocol: e.target.value as typeof s.protocol })}>
-              <option value="openai-chat">OpenAI Chat Completions</option>
-              <option value="anthropic-messages">Anthropic Messages</option>
-            </select>
-          </label>
-          <label className="grid gap-1 text-sm">Base URL
-            <input className="field font-mono" value={s.baseUrl} onChange={(e) => set({ baseUrl: e.target.value })} />
-          </label>
-          <label className="grid gap-1 text-sm">Model
-            <input className="field font-mono" list="models" value={s.model} onChange={(e) => set({ model: e.target.value })} />
-            <datalist id="models">{preset?.models.map((m) => <option key={m} value={m} />)}</datalist>
-          </label>
-          <label className="grid gap-1 text-sm sm:col-span-2">API key
-            <input className="field font-mono" type="password" autoComplete="off" placeholder={preset?.keyHint}
-              value={s.apiKey} onChange={(e) => set({ apiKey: e.target.value })} />
-          </label>
-        </div>
-        <div className="label">Generation settings</div>
+    <section className="grid gap-4">
         <div className="grid gap-3 sm:grid-cols-3">
           <label className="grid gap-1 text-sm">Max tokens
             <input className="field font-mono" inputMode="numeric" placeholder={s.protocol === 'anthropic-messages' ? 'default 4096' : 'provider default'}
@@ -123,19 +61,89 @@ export function ConnectionsPage({ conn }: { conn: ReturnType<typeof useConnectio
           Thinking applies to the Anthropic format (sent as <code>thinking</code>); effort is sent as <code>output_config.effort</code>
           (Anthropic format) or <code>reasoning_effort</code> (OpenAI format). MiniMax M4 cannot switch thinking off: lower the effort instead.
         </p>
-        {s.protocol === 'anthropic-messages' && (
-          <label className="grid gap-1 text-sm">Headers (advanced)
-            <select className="field" value={s.headerStyle} onChange={(e) => set({ headerStyle: e.target.value as typeof s.headerStyle })}>
-              <option value="standard">Standard: x-api-key + anthropic-version (Anthropic)</option>
-              <option value="bearer">Bearer only: Authorization header (MiniMax)</option>
-            </select>
-          </label>
-        )}
         {s.protocol === 'openai-chat' && (
           <label className="grid gap-1 text-sm">Effort is sent as (advanced)
             <select className="field" value={s.effortParam} onChange={(e) => set({ effortParam: e.target.value as typeof s.effortParam })}>
               <option value="reasoning_effort">reasoning_effort (OpenAI, MiniMax)</option>
               <option value="reasoning">reasoning.effort (OpenRouter)</option>
+            </select>
+          </label>
+        )}
+    </section>
+  )
+}
+
+export function ConnectionsPage({ conn }: { conn: ReturnType<typeof useConnection> }) {
+  const { s, set, choosePreset } = conn
+  const preset = PRESETS.find((p) => p.id === s.presetId)
+  const [busy, setBusy] = useState(false)
+  const [calls, setCalls] = useState<CallRecord[]>([])
+  const [summary, setSummary] = useState('')
+
+  /** Clears the key everywhere it could be held: the form, this tab's storage and the device's storage. */
+  function forgetKey() {
+    sessionStorage.removeItem('ace-api-key')
+    localStorage.removeItem('ace-api-key')
+    set({ apiKey: '', rememberKey: false })
+    setCalls([]); setSummary('Key forgotten.')
+  }
+
+  async function test(withTool: boolean) {
+    setBusy(true); setCalls([]); setSummary('')
+    try {
+      const r = await runLoop({
+        conn: { protocol: s.protocol, baseUrl: s.baseUrl, apiKey: s.apiKey, headerStyle: s.headerStyle, effortParam: s.effortParam },
+        settings: toModelSettings(s),
+        model: s.model,
+        system: 'You are a connection test. Answer in one short sentence.',
+        history: [],
+        userText: withTool ? 'Use the calculator to work out (17.5 * 4) - 2^5, then give the answer.' : 'Say hello and name the model you are.',
+        tools: withTool ? [calculator] : [],
+        maxApiCalls: 4,
+      })
+      setCalls(r.calls)
+      const last = r.calls.at(-1)
+      setSummary(r.stoppedBy === 'done' ? `Connected. ${r.calls.length} API call(s). Answer: ${r.output}`
+        : r.stoppedBy === 'limit' ? 'Stopped at the 4-call limit.'
+        : `Failed: ${last?.error?.message ?? 'unknown error'}`)
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  return (
+    <div className="grid gap-8">
+      <section className="grid gap-4">
+        <div className="label">Model provider</div>
+        <div className="grid gap-3 sm:grid-cols-2">
+          <label className="grid gap-1 text-sm">Provider
+            <select className="field" value={s.presetId} onChange={(e) => choosePreset(e.target.value)}>
+              {PRESETS.map((p) => <option key={p.id} value={p.id}>{p.label}</option>)}
+            </select>
+          </label>
+          <label className="grid gap-1 text-sm">Format
+            <select className="field" value={s.protocol} onChange={(e) => set({ protocol: e.target.value as typeof s.protocol })}>
+              <option value="openai-chat">OpenAI Chat Completions</option>
+              <option value="anthropic-messages">Anthropic Messages</option>
+            </select>
+          </label>
+          <label className="grid gap-1 text-sm">Base URL
+            <input className="field font-mono" value={s.baseUrl} onChange={(e) => set({ baseUrl: e.target.value })} />
+          </label>
+          <label className="grid gap-1 text-sm">Model
+            <input className="field font-mono" list="models" value={s.model} onChange={(e) => set({ model: e.target.value })} />
+            <datalist id="models">{preset?.models.map((m) => <option key={m} value={m} />)}</datalist>
+          </label>
+          <label className="grid gap-1 text-sm sm:col-span-2">API key
+            <input className="field font-mono" type="password" autoComplete="off" placeholder={preset?.keyHint}
+              value={s.apiKey} onChange={(e) => set({ apiKey: e.target.value })} />
+          </label>
+        </div>
+        {s.protocol === 'anthropic-messages' && (
+          <label className="grid gap-1 text-sm">Headers (advanced)
+            <select className="field" value={s.headerStyle} onChange={(e) => set({ headerStyle: e.target.value as typeof s.headerStyle })}>
+              <option value="standard">Standard: x-api-key + anthropic-version (Anthropic)</option>
+              <option value="bearer">Bearer only: Authorization header (MiniMax)</option>
             </select>
           </label>
         )}
@@ -211,8 +219,8 @@ function McpSection() {
   }
 
   return (
-    <section className="card grid gap-4 p-5">
-      <div className="label">MCP server</div>
+    <section className="grid gap-4 border-t border-zinc-100 pt-6 dark:border-zinc-800">
+      <div className="label">Test an MCP server</div>
       <div className="flex flex-wrap gap-2">
         {MCP_PRESETS.map((p) => <button key={p.url} className="btn-outline" onClick={() => setUrl(p.url)}>{p.label}</button>)}
       </div>

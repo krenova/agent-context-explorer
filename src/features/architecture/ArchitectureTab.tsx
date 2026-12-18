@@ -9,6 +9,7 @@ import { HOST_KINDS, type GNode, type NodeKind } from '../../engine/setup/types'
 import type { Turn } from '../../engine/tracing/model'
 import { buildSession, download, parseSession, sessionFileName } from '../../engine/session/io'
 import { OpenFile } from '../../shared/OpenFile'
+import { useAccentHex } from '../settings/appearance'
 import { ResizeHandle } from '../../shared/ResizeHandle'
 import { usePanelWidth } from '../../shared/usePanelWidth'
 import { ArchNode, type ArchFlowNode } from './ArchNode'
@@ -63,6 +64,7 @@ function Canvas({ arch, turn }: { arch: Architecture; turn: Turn | null }) {
   const { nodes, selectedId, setSelectedId, update, add } = arch
   const rf = useReactFlow<ArchFlowNode>()
   const dark = useDark()
+  const accent = useAccentHex()
   const used = useMemo(() => (turn ? usedNodeIds(nodes, turn.calls) : new Set<string>()), [nodes, turn])
 
   const flowNodes: ArchFlowNode[] = useMemo(() => nodes.map((n) => ({
@@ -76,7 +78,7 @@ function Canvas({ arch, turn }: { arch: Architecture; turn: Turn | null }) {
     const sd = sides(a, b)
     const hot = used.has(e.source) && used.has(e.target)
     const focus = selectedId === e.source || selectedId === e.target
-    const color = hot ? '#6366f1' : dark ? '#71717a' : '#a1a1aa'
+    const color = hot ? accent : dark ? '#71717a' : '#a1a1aa'
     const marker = { type: MarkerType.ArrowClosed, color, width: 16, height: 16 }
     return {
       id: e.id, source: e.source, target: e.target, sourceHandle: sd.s, targetHandle: sd.t,
@@ -85,7 +87,7 @@ function Canvas({ arch, turn }: { arch: Architecture; turn: Turn | null }) {
       labelStyle: { fontSize: 11, fill: dark ? '#d4d4d8' : '#52525b' },
       labelBgStyle: { fill: dark ? '#18181b' : '#fafafa' },
     }
-  }), [nodes, used, selectedId, dark])
+  }), [nodes, used, selectedId, dark, accent])
 
   /** The agent or orchestrator whose box contains this point, if any. */
   const hostAt = (x: number, y: number, except?: string) =>

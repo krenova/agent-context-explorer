@@ -37,7 +37,7 @@ export function ChatPanel({ turns, busy, pending, onStop, selected, ready, onSen
           <p className="text-sm text-zinc-500">
             {ready
               ? 'Say something. Try: "What is (17.5 * 4) - 2^5, and what time is it?" Then click a turn on the right to see what was sent to the model.'
-              : 'Set up a provider and key on the Connection tab first.'}
+              : 'Open Settings (the gear at the top right) and add a provider and API key first.'}
           </p>
         )}
         {turns.map((t) => (

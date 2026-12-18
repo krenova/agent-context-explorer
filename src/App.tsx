@@ -3,22 +3,27 @@ import { ArchitectureTab } from './features/architecture/ArchitectureTab'
 import { useArchitecture } from './features/architecture/useArchitecture'
 import { ChatPanel } from './features/chat/ChatPanel'
 import { useSession } from './features/chat/useSession'
-import { ConnectionsPage } from './features/connections/ConnectionsPage'
 import { useConnection } from './features/connections/useConnection'
 import { Inspector } from './features/inspector/Inspector'
-import { TextSize } from './features/settings/TextSize'
-import { ThemeToggle } from './features/settings/ThemeToggle'
+import { useAppearance } from './features/settings/appearance'
+import { SettingsPanel, type SettingsSection } from './features/settings/SettingsPanel'
+import { PRESETS } from './engine/providers'
 import { TurnRail } from './features/turns/TurnRail'
 import { buildSession, download, parseSession, sessionFileName } from './engine/session/io'
 import { OpenFile } from './shared/OpenFile'
 import { ResizeHandle } from './shared/ResizeHandle'
 import { usePanelWidth } from './shared/usePanelWidth'
 
-type Tab = 'chat' | 'arch' | 'connection'
+type Tab = 'chat' | 'arch'
 
 export default function App() {
   const [tab, setTab] = useState<Tab>('chat')
   const conn = useConnection()
+  const look = useAppearance()
+  // Settings open by themselves on the first visit, when there is no key yet.
+  const [settingsOpen, setSettingsOpen] = useState(() => !conn.s.apiKey)
+  const [section, setSection] = useState<SettingsSection>('connection')
+  const openSettings = (s: SettingsSection) => { setSection(s); setSettingsOpen(true) }
   const arch = useArchitecture()
   const session = useSession(conn.s, arch.nodes)
   const [selected, setSelected] = useState<number | null>(null)
@@ -44,7 +49,7 @@ export default function App() {
         </div>
         <div className="flex items-center gap-3">
           <nav className="flex rounded-xl bg-zinc-100 p-1 dark:bg-zinc-800" role="tablist">
-            {([['chat', 'Conversation'], ['arch', 'Architecture'], ['connection', 'Connection']] as const).map(([id, label]) => (
+            {([['chat', 'Conversation'], ['arch', 'Architecture']] as const).map(([id, label]) => (
               <button key={id} role="tab" aria-selected={tab === id} onClick={() => setTab(id)}
                 className={`rounded-lg px-4 py-1.5 text-sm font-semibold ${tab === id ? 'bg-white shadow-sm dark:bg-zinc-950' : 'text-zinc-600 dark:text-zinc-400'}`}>{label}</button>
             ))}
@@ -60,8 +65,20 @@ export default function App() {
               setSelected(null); setOpen(false); setTab('chat')
             } catch (e) { alert(e instanceof Error ? e.message : String(e)) }
           }} />
-          <TextSize />
-          <ThemeToggle />
+          <button type="button" onClick={() => openSettings('connection')}
+            title={ready ? 'Connection settings' : 'Add an API key to start'}
+            className={`flex max-w-64 items-center gap-2 rounded-full border px-3 py-1.5 text-sm font-medium ${ready
+              ? 'border-zinc-200 bg-white hover:bg-zinc-100 dark:border-zinc-700 dark:bg-zinc-900 dark:hover:bg-zinc-800'
+              : 'border-red-300 bg-red-50 text-red-700 hover:bg-red-100 dark:border-red-800 dark:bg-red-950/50 dark:text-red-300'}`}>
+            <span className={`h-2 w-2 shrink-0 rounded-full ${ready ? 'bg-emerald-500' : 'bg-red-500'}`} />
+            <span className="truncate">{ready ? `${PRESETS.find((p) => p.id === conn.s.presetId)?.label.replace(/ \(.*\)$/, '') ?? 'Custom'} · ${conn.s.model}` : 'No API key'}</span>
+          </button>
+          <button type="button" className="btn-outline px-2.5" aria-label="Settings" title="Settings" onClick={() => openSettings(section)}>
+            <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
+              <circle cx="12" cy="12" r="3" />
+              <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09a1.65 1.65 0 0 0-1-1.51 1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09a1.65 1.65 0 0 0 1.51-1 1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z" />
+            </svg>
+          </button>
         </div>
       </header>
 
@@ -79,9 +96,7 @@ export default function App() {
           onSelect={select} onReset={() => { session.reset(); setSelected(null); setOpen(false) }} />
       </div>
       {tab === 'arch' && <div className="min-h-0 flex-1"><ArchitectureTab arch={arch} turn={open ? current : null} onClearTurn={() => setOpen(false)} /></div>}
-      <div hidden={tab !== 'connection'} className="min-h-0 flex-1 overflow-y-auto">
-        <ConnectionsPage conn={conn} />
-      </div>
+      <SettingsPanel open={settingsOpen} section={section} onSection={setSection} onClose={() => setSettingsOpen(false)} conn={conn} look={look} />
     </div>
   )
 }
