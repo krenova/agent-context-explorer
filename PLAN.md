@@ -1,0 +1,342 @@
+# Agent context explorer: build plan (browser-only)
+
+This tool is for teaching. Students chat with a multi-agent system. For every API call, they can
+see exactly what was sent to the LLM and what came back.
+
+- **Browser-only:** the app is TypeScript with Vite and React. It is a static site with no backend,
+  hosted free on GitHub Pages at `https://<username>.github.io/<repository-name>/`. A Hugging Face
+  static Space works too.
+- **Bring your own key:** each user pastes an API key. It is sent only to the provider they pick.
+- **No server state:** everything lives in the browser tab. A reset clears it, unless the user
+  downloads the session as a JSON file. That file holds the setup and every trace, and the user can
+  upload it again later.
+- **Location:** `~/Desktop/backup/eh_teaching/agent-context-explorer/`, a new project that is
+  independent of `bma5278_codes`.
+
+The earlier plan, with a Python and Pydantic AI backend, is kept as `PLAN_20261218-1203.md`.
+
+---
+
+## 1. Goals
+
+1. **Chat:** students chat with an **orchestrator** that can delegate to **sub-agents** and use
+   **skills**, built-in **tools**, real **MCP** tools and **knowledge bases**.
+2. **Editable setup:** the architecture is edited on the canvas. The same setup drives the running
+   agents and the diagram.
+3. **Turns broken down:** every turn is split into its API calls, and every call into
+   **components**. Each component can be clicked to see its exact content. Because the browser
+   makes the calls itself, the "exact as sent" view is the real request body, not a reconstruction.
+4. **Nested sub-agents:** a sub-agent's calls appear under the orchestrator call that started them.
+5. **Session files:** sessions can be downloaded and uploaded as one JSON file, containing the
+   setup, the layout and the traces.
+6. **Providers:** both the OpenAI Chat Completions and the Anthropic Messages formats work, and
+   with them MiniMax and other compatible services.
+
+Out of scope for now: accounts, a shared database, and running code that users type in.
+
+---
+
+## 2. Decisions
+
+| Topic | Decision |
+|---|---|
+| Backend | None. All logic is TypeScript in the browser. |
+| Agent framework | Our own small loop (`src/engine/`) instead of Pydantic AI, which is Python-only. The loop is short and readable, so it doubles as teaching material. |
+| Tools | Pure TypeScript functions with JSON Schema arguments, such as the calculator. New ones are written in the repo (with an LLM's help when convenient). No database. |
+| MCP | Real remote servers over Streamable HTTP. They must allow browser access (CORS). Starters: Star Wars (`https://swapi.build/mcp`) and weather (`https://gateway.pipeworx.io/weather/mcp`). |
+| Hooks | LLM judge only. A hook asks a model a yes/no question about an output or a tool call. There are no code hooks, so an uploaded file never runs code. |
+| Knowledge bases | The user uploads documents. Keyword search (BM25) runs in the browser, and the documents are saved in the session file. |
+| Keys | Kept for the tab only by default, with an opt-in "Remember on this device". Never written to session files or traces. |
+| Cost | Each user pays for their own calls. We recommend a project key with a spend limit. |
+
+---
+
+## 3. Project layout
+
+```
+agent-context-explorer/
+  README.md
+  PLAN.md
+  PLAN_20261218-1203.md         earlier plan (Python backend), for reference
+  package.json
+  vite.config.ts                base path from BASE_PATH (set by the deploy workflow)
+  index.html
+  .github/workflows/deploy.yml  test, build and publish to GitHub Pages
+  public/
+    samples/                    sample setups and sample sessions (JSON)
+    skills/                     sample SKILL.md files bundled with the site
+  src/
+    main.tsx
+    App.tsx
+    index.css                   Tailwind v4 and theme tokens
+    engine/                     no React in here; unit tested
+      providers/
+        types.ts                provider-neutral Message, ToolDef, ModelRequest, ModelResponse
+        openaiChat.ts           OpenAI Chat Completions format
+        anthropicMessages.ts    Anthropic Messages format
+        presets.ts              OpenAI, Anthropic, MiniMax (both formats), Custom
+        http.ts                 fetch, error kinds (network/CORS, auth, rate limit...), key redaction
+        index.ts                callModel(): one API call -> CallRecord
+      mcp/
+        client.ts               Streamable HTTP client: initialize, tools/list, tools/call
+      tools/
+        registry.ts             name -> tool
+        calculator.ts
+        clock.ts                current date and time
+        units.ts                unit conversion
+      loop.ts                   one agent run: call, run tools, repeat, with limits
+      agents/
+        build.ts                setup -> runnable agents (instructions, tools, sub-agents as tools)
+        delegation.ts           a sub-agent exposed as a tool on its parent
+        skills.ts               skill list in the instructions plus a load_skill tool
+        knowledge.ts            BM25 index, inject mode and search_<name> tool mode
+        memory.ts               history trimming: all, last_n, summarise, token_budget
+        hooks.ts                LLM judge on output or on a tool call
+      tracing/
+        model.ts                Session, Turn, AgentRun, ApiCall, AppStep
+        recorder.ts             collects records while a turn runs
+      inspection/
+        components.ts           splits an ApiCall into components
+        diff.ts                 marks what is new since the agent's previous call
+      session/
+        schema.ts               session file format and version
+        io.ts                   download and upload, with validation
+    features/
+      connections/              provider and key settings, connection test, MCP test
+      architecture/             React Flow canvas, palette, node panel, config view
+      chat/
+      turns/
+      inspector/
+      settings/                 theme, text size, accent
+    components/ui/              shadcn/ui components
+    shared/                     CodeBlock, small hooks
+```
+
+Every engine folder has tests next to it in `__tests__/`.
+
+### How to extend
+
+| To add | Do this |
+|---|---|
+| A tool | New file in `engine/tools/` exporting a `LoopTool`, then add it to `registry.ts`. It appears in the canvas palette. |
+| A provider | If it speaks one of the two formats, add a preset in `presets.ts`. A new format means a new adapter that implements `ProtocolAdapter`. |
+| An MCP server | Add its URL on an agent in the canvas, or in `public/samples/`. |
+| A skill | Create it in the canvas (the SKILL.md text lives in the setup), or add a file in `public/skills/`. |
+| A component kind | Register it in `inspection/components.ts` and give it a label in the inspector. |
+| A UI panel | New folder in `src/features/`. |
+
+---
+
+## 4. Providers (`src/engine/providers/`), built
+
+Every call goes through `callModel(connection, request)`:
+
+1. The adapter turns the provider-neutral request into a `WireRequest` (URL, headers, body).
+2. `http.ts` sends it with `fetch` and classifies any failure.
+3. The adapter turns the JSON response back into neutral parts: text, thinking and tool calls.
+4. The `CallRecord` keeps the request, the wire request with the key replaced by `•••`, the raw
+   response, usage, timing and any error.
+
+| Format | Endpoint | Auth header | Notes |
+|---|---|---|---|
+| OpenAI Chat Completions | `{base}/chat/completions` | `Authorization: Bearer` | Tool results become `role: "tool"` messages. Tool arguments are a JSON string, and invalid JSON is kept rather than lost. |
+| Anthropic Messages | `{base}/v1/messages` | `x-api-key` plus `anthropic-version` | Also sends `anthropic-dangerous-direct-browser-access: true`, which Anthropic requires for calls from a web page. `max_tokens` is required and defaults to 4096. Tool results come first in the user message. |
+
+| Preset | Format | Base URL |
+|---|---|---|
+| OpenAI | OpenAI | `https://api.openai.com/v1` |
+| Anthropic | Anthropic | `https://api.anthropic.com` |
+| MiniMax (OpenAI format) | OpenAI | `https://api.minimax.io/v1` |
+| MiniMax (Anthropic format) | Anthropic | `https://api.minimax.io/anthropic` |
+| Custom | either | any, for example OpenRouter, Ollama or LM Studio |
+
+**Reasoning is passed back.** MiniMax returns `reasoning_content` in the OpenAI format and
+`thinking` blocks in the Anthropic format. Both must be sent back with tool calls, and both
+adapters do this.
+
+**Browser access (CORS)** decides whether a provider can be used from GitHub Pages:
+
+- **Anthropic:** checked, and it works. A real call from the test page reached the API and got a readable answer.
+- **OpenAI:** works, but there were short outages in Oct 2025 and Jan 2026, both fixed by OpenAI.
+- **MiniMax and the two MCP servers:** still to be checked from a browser.
+
+If a provider blocks browser calls, the app explains this instead of showing "Failed to fetch". The
+fallback is a tiny proxy (for example a free Cloudflare Worker) set as a Custom base URL. That
+proxy would be optional, not part of the app.
+
+---
+
+## 5. MCP (`src/engine/mcp/client.ts`), built
+
+- **Hand-written client:** a small Streamable HTTP client, so every JSON-RPC message can be shown
+  in the inspector.
+- **Sequence:** `initialize`, then `notifications/initialized`, `tools/list` (with paging) and
+  `tools/call`.
+- **Sessions and replies:** it keeps the `Mcp-Session-Id` header and reads replies sent either as
+  JSON or as a short SSE stream.
+- **Tool names:** MCP tools become loop tools named `<server>__<tool>`, filtered by the allow list
+  set on the canvas.
+- **Server requirements:** the server must send CORS headers and expose `Mcp-Session-Id`.
+  Servers that need OAuth are out of scope.
+
+---
+
+## 6. Agent engine (`src/engine/`)
+
+- **`loop.ts` (built):** calls the model, runs the tool calls in parallel, sends back the results,
+  and repeats. It stops when the model returns no tool calls or when `max_api_calls` is reached.
+  Each step is recorded.
+- **Sub-agents:** each sub-agent is a tool on its parent with one `task` argument. It runs its own
+  loop and returns only its final answer. Its calls are recorded under the parent's tool call.
+- **Skills:** the agent's instructions list each skill's name and description. A `load_skill(name)`
+  tool returns the SKILL.md text.
+- **Knowledge bases:**
+  - `inject` mode adds the top passages for the user message to every request;
+  - `tool` mode adds a `search_<name>` tool.
+- **Memory**, per agent and applied before every request:
+  - orchestrator: `all`, `last_n` turns, `summarise` (older turns replaced by a summary) or
+    `token_budget`;
+  - sub-agent: `between_tasks` is either `fresh` or `remember_last` N, plus a `within_task` strategy.
+
+  A tool call is never separated from its result. A summarise step is its own API call
+  ("memory: summary").
+- **Limits** per run: `max_api_calls`, `max_tool_calls` and `max_tokens`. A sub-agent that hits a
+  limit returns an error to its parent as the tool result.
+- **Retries** per tool: when a tool throws or gets invalid arguments, the model sees the error and
+  may try again, up to `retries` times.
+- **Hooks (LLM judge):** the hook asks a chosen model a yes/no question with a reason. It runs on
+  `output` (it then acts as an output validator) or before a tool call (to approve it). `on_fail`
+  is `retry` (the reason goes back to the model), `block` or `warn`. Each judge call is its own
+  API call ("hook: judge").
+- **Model choice:** each agent and each hook can use its own connection and model. By default they
+  use the global one.
+
+---
+
+## 7. Tracing and components
+
+```
+Session
+  setup, layout
+  turns: [Turn]
+Turn
+  user_message, final_output
+  runs:  [AgentRun]   agent_id, parent_run_id, parent_tool_call_id
+  calls: [ApiCall]    numbered 1..n within the turn
+  steps: [AppStep]    tools, MCP calls, skill loads, sub-agent runs, searches, hooks
+ApiCall
+  call_no, run_id, agent_id, purpose (agent | hook_judge | memory_summary)
+  request (neutral), wire (exact body, key redacted), raw_response, response, usage
+  history_kept, history_total, started_at, duration_ms, error
+AppStep
+  tool_call_id, name, kind (tool | mcp | skill | subagent | knowledge | hook | memory)
+  args, result, duration_ms, requested_in_call, returned_in_call
+```
+
+| Component | Source |
+|---|---|
+| System instructions | `request.system` |
+| Tool definitions | `request.tools` |
+| Conversation history | messages before this turn (orchestrator), or remembered tasks (sub-agent) |
+| History trimmed | note of kept and total messages after the memory step |
+| Memory summary | the summary text that replaced older turns |
+| Your message / Task from orchestrator | first message of the run |
+| Skill injected | `load_skill` call and its result |
+| Knowledge injected / Retrieved passages | inject-mode passages, or a `search_<name>` call and its result |
+| Tool call and result / MCP tool call and result | the call and its result |
+| Tool retry | the error sent back after a failed tool call |
+| Sub-agent answer | the delegation call and its answer |
+| Hook judge / Validation retry | the judge's verdict, and the retry prompt when it fails |
+| Thinking | reasoning returned by the model |
+| Response | text and tool calls returned |
+| Limit reached | the limit that stopped the run |
+
+---
+
+## 8. Session file
+
+One JSON file, downloaded with **Save session** and opened with **Open session**:
+
+```json
+{
+  "format": "agent-context-explorer/session",
+  "version": 1,
+  "saved_at": "2026-12-18T12:00:00Z",
+  "setup": { "orchestrator": { }, "subagents": [ ], "connections": [ ] },
+  "layout": { "orch": { "x": 400, "y": 200 } },
+  "knowledge": { "market-reports": [ { "name": "q3.md", "text": "..." } ] },
+  "turns": [ ]
+}
+```
+
+- **Never saved:** API keys. Connections keep the provider, base URL and model only.
+- **On open:** the file is checked against `session/schema.ts`. It can be replayed read-only, or
+  continued with the user's own key.
+- **Setup only:** **Save setup** downloads just `setup` and `layout`, to share an architecture
+  without a conversation.
+- **Samples:** sample setups and sessions in `public/samples/` load with one click, and work with
+  no key for exploring.
+
+---
+
+## 9. Frontend
+
+The frontend is the current prototype ported to React components:
+
+- **Visual style:** Tailwind and shadcn/ui in the OptionsLens style: zinc neutrals, one accent
+  colour, segmented tabs, Outfit headings.
+- **Tabs:** Conversation (chat, turn list, inspector) and Architecture (React Flow canvas,
+  palette, node panel with memory, limits, retries and hooks).
+- **Connections:** a new **Connections** panel holds the provider, key and model settings, with a
+  connection test and an MCP test. A first version is built.
+- **Preferences:** theme, text size and accent, saved in `localStorage`.
+
+---
+
+## 10. Deployment
+
+- **GitHub Pages:**
+  - `.github/workflows/deploy.yml` runs the tests, builds with `BASE_PATH=/<repo>/` and publishes
+    `dist/` with GitHub's Pages actions;
+  - one-time setup: Settings > Pages > Source: GitHub Actions;
+  - a public repository is free.
+- **Hugging Face:** a static Space with the contents of `dist/`, built with `BASE_PATH=/`.
+- **Local:** `npm run dev`.
+
+---
+
+## 11. Milestones
+
+| # | Milestone | Done when |
+|---|---|---|
+| 1 | Connections | Both formats, MiniMax presets, calculator, loop, MCP client and test page; unit tests pass. **Built**; a live check with real keys is still needed. |
+| 2 | Engine | Sub-agents, skills, knowledge, memory, limits, retries, LLM-judge hooks and tracing, tested with mocked responses |
+| 3 | UI port | Conversation and Architecture tabs in React, driven by the engine and session files |
+| 4 | Session files and samples | Save and open work; samples run with no key in replay |
+| 5 | Publish | Live on GitHub Pages; student README |
+
+---
+
+## 12. Testing
+
+- `npm test`: Vitest with mocked `fetch`, so tests cost no API credit. Covered so far:
+  - both request formats;
+  - tool round trips;
+  - reasoning passed back;
+  - error kinds;
+  - key redaction;
+  - the call limit;
+  - the MCP handshake over SSE.
+- `npm run build`: type check and production build.
+- Live check: the Connections page, with a real key for each provider.
+
+---
+
+## 13. Risks
+
+- **CORS can change:** a provider can block browser calls at any time, as OpenAI briefly did twice.
+  The Custom base URL allows a proxy fallback.
+- **Keys in a browser:** they are visible to the page and to browser extensions. That is fine for
+  a user's own key on their own machine, so we advise project keys with spend limits.
+- **Public MCP servers:** they may change or go offline. The two starters can be swapped easily.
+- **Model names:** they change often. Presets are suggestions, and the field stays editable.
