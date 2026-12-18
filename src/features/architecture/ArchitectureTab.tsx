@@ -155,7 +155,7 @@ function Toolbar({ arch, onConfig, config, canvasKey, refit }: { arch: Architect
   )
 }
 
-function Inner({ arch, turn }: { arch: Architecture; turn: Turn | null }) {
+function Inner({ arch, turn, onClearTurn }: { arch: Architecture; turn: Turn | null; onClearTurn: () => void }) {
   const rf = useReactFlow<ArchFlowNode>()
   const [config, setConfig] = useState(false)
   const panel = usePanelWidth('ace-w-archpanel', 340, 260, 640)
@@ -167,6 +167,13 @@ function Inner({ arch, turn }: { arch: Architecture; turn: Turn | null }) {
   return (
     <div className="flex h-full min-h-0 flex-col gap-3">
       <Toolbar arch={arch} config={config} onConfig={() => setConfig((c) => !c)} canvasKey={0} refit={refit} />
+      {turn && (
+        <div className="flex items-center gap-3 rounded-lg border border-indigo-200 bg-indigo-50 px-3 py-1.5 text-xs text-indigo-900 dark:border-indigo-900 dark:bg-indigo-950/40 dark:text-indigo-200">
+          <span className="h-2 w-2 rounded-full bg-indigo-500" />
+          <span>Highlighting the parts used in turn {turn.n}. Unselect the turn in the Conversation tab, or clear it here.</span>
+          <button className="ml-auto rounded-md px-2 py-0.5 font-semibold hover:bg-indigo-100 dark:hover:bg-indigo-900/60" onClick={onClearTurn}>Clear highlight</button>
+        </div>
+      )}
       {problems.length > 0 && (
         <ul className="rounded-lg border border-amber-300 bg-amber-50 px-3 py-2 text-xs text-amber-900 dark:border-amber-700 dark:bg-amber-950/40 dark:text-amber-200">
           {problems.map((p) => <li key={p}>{p}</li>)}
@@ -195,6 +202,6 @@ function Inner({ arch, turn }: { arch: Architecture; turn: Turn | null }) {
   )
 }
 
-export function ArchitectureTab({ arch, turn }: { arch: Architecture; turn: Turn | null }) {
-  return <ReactFlowProvider><Inner arch={arch} turn={turn} /></ReactFlowProvider>
+export function ArchitectureTab({ arch, turn, onClearTurn }: { arch: Architecture; turn: Turn | null; onClearTurn: () => void }) {
+  return <ReactFlowProvider><Inner arch={arch} turn={turn} onClearTurn={onClearTurn} /></ReactFlowProvider>
 }

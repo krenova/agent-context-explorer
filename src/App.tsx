@@ -66,7 +66,7 @@ export default function App() {
       </header>
 
       <div hidden={tab !== 'chat'} className="flex min-h-0 flex-1 gap-4">
-        <ChatPanel turns={session.turns} busy={session.busy} pending={session.pending} onStop={session.stop} selected={current?.id ?? null} ready={ready}
+        <ChatPanel turns={session.turns} busy={session.busy} pending={session.pending} onStop={session.stop} selected={open ? current?.id ?? null : null} ready={ready}
           onSend={session.send} onSelect={select} />
         {open && current && (
           <>
@@ -78,7 +78,7 @@ export default function App() {
         <TurnRail turns={session.turns} selected={current?.id ?? null} inspectorOpen={open} width={railW.width}
           onSelect={select} onReset={() => { session.reset(); setSelected(null); setOpen(false) }} />
       </div>
-      {tab === 'arch' && <div className="min-h-0 flex-1"><ArchitectureTab arch={arch} turn={current} /></div>}
+      {tab === 'arch' && <div className="min-h-0 flex-1"><ArchitectureTab arch={arch} turn={open ? current : null} onClearTurn={() => setOpen(false)} /></div>}
       <div hidden={tab !== 'connection'} className="min-h-0 flex-1 overflow-y-auto">
         <ConnectionsPage conn={conn} />
       </div>
