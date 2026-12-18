@@ -1,0 +1,41 @@
+import { Handle, Position, type Node, type NodeProps } from '@xyflow/react'
+import type { GNode } from '../../engine/setup/types'
+
+export interface ArchNodeData extends Record<string, unknown> {
+  node: GNode
+  used: boolean
+  /** A turn is selected and this node did not take part in it. */
+  dim: boolean
+}
+export type ArchFlowNode = Node<ArchNodeData, 'arch'>
+
+const KIND_LABEL: Record<string, string> = { user: 'User', orch: 'Orchestrator', agent: 'Sub-agent', skill: 'Skill', tool: 'Tool', mcp: 'MCP server' }
+
+function sub(n: GNode): string {
+  if (n.kind === 'mcp') { try { return new URL(n.url ?? '').host } catch { return n.url || 'no URL yet' } }
+  if (n.kind === 'tool') return n.builtin ?? ''
+  return n.desc
+}
+
+const SIDES = [[Position.Top, 't'], [Position.Bottom, 'b'], [Position.Left, 'l'], [Position.Right, 'r']] as const
+
+export function ArchNode({ data, selected }: NodeProps<ArchFlowNode>) {
+  const { node: n, used, dim } = data
+  const big = n.kind === 'orch' || n.kind === 'agent'
+  return (
+    <div
+      className={`relative w-[200px] rounded-xl border px-3 py-2 shadow-sm transition-opacity ${
+        big ? 'border-zinc-900 bg-zinc-900 text-white dark:border-zinc-200 dark:bg-zinc-100 dark:text-zinc-900'
+          : 'border-zinc-300 bg-white text-zinc-900 dark:border-zinc-700 dark:bg-zinc-900 dark:text-zinc-100'} ${
+        n.kind === 'skill' ? 'border-dashed' : ''} ${selected ? 'ring-2 ring-indigo-500 ring-offset-2 ring-offset-transparent' : ''} ${dim ? 'opacity-40' : ''}`}
+    >
+      {SIDES.map(([pos, id]) => <Handle key={id} id={id} type="source" position={pos} isConnectable={false} className="!h-1.5 !w-1.5 !border-0 !bg-transparent" />)}
+      <div className="flex items-center justify-between gap-2">
+        <span className={`text-[10px] font-bold uppercase tracking-[.1em] ${big ? 'text-zinc-400 dark:text-zinc-500' : 'text-zinc-500'}`}>{KIND_LABEL[n.kind]}</span>
+        {used && <span className="h-2 w-2 rounded-full bg-indigo-500" title="Used in the selected turn" />}
+      </div>
+      <div className="truncate text-sm font-semibold">{n.title}</div>
+      <div className={`truncate text-[11px] ${big ? 'text-zinc-400 dark:text-zinc-500' : 'text-zinc-500'}`}>{sub(n)}</div>
+    </div>
+  )
+}

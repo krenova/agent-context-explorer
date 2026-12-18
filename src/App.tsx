@@ -1,4 +1,6 @@
 import { useState } from 'react'
+import { ArchitectureTab } from './features/architecture/ArchitectureTab'
+import { useArchitecture } from './features/architecture/useArchitecture'
 import { ChatPanel } from './features/chat/ChatPanel'
 import { useSession } from './features/chat/useSession'
 import { ConnectionsPage } from './features/connections/ConnectionsPage'
@@ -9,12 +11,13 @@ import { TurnRail } from './features/turns/TurnRail'
 import { ResizeHandle } from './shared/ResizeHandle'
 import { usePanelWidth } from './shared/usePanelWidth'
 
-type Tab = 'chat' | 'connection'
+type Tab = 'chat' | 'arch' | 'connection'
 
 export default function App() {
   const [tab, setTab] = useState<Tab>('chat')
   const conn = useConnection()
-  const session = useSession(conn.s)
+  const arch = useArchitecture()
+  const session = useSession(conn.s, arch.nodes)
   const [selected, setSelected] = useState<number | null>(null)
   const [open, setOpen] = useState(false)
   const inspectorW = usePanelWidth('ace-w-inspector', 520, 320, 1000)
@@ -38,7 +41,7 @@ export default function App() {
         </div>
         <div className="flex items-center gap-3">
           <nav className="flex rounded-xl bg-zinc-100 p-1 dark:bg-zinc-800" role="tablist">
-            {([['chat', 'Conversation'], ['connection', 'Connection']] as const).map(([id, label]) => (
+            {([['chat', 'Conversation'], ['arch', 'Architecture'], ['connection', 'Connection']] as const).map(([id, label]) => (
               <button key={id} role="tab" aria-selected={tab === id} onClick={() => setTab(id)}
                 className={`rounded-lg px-4 py-1.5 text-sm font-semibold ${tab === id ? 'bg-white shadow-sm dark:bg-zinc-950' : 'text-zinc-600 dark:text-zinc-400'}`}>{label}</button>
             ))}
@@ -60,6 +63,7 @@ export default function App() {
         <TurnRail turns={session.turns} selected={current?.id ?? null} inspectorOpen={open} width={railW.width}
           onSelect={select} onReset={() => { session.reset(); setSelected(null); setOpen(false) }} />
       </div>
+      {tab === 'arch' && <div className="min-h-0 flex-1"><ArchitectureTab arch={arch} turn={current} /></div>}
       <div hidden={tab !== 'connection'} className="min-h-0 flex-1 overflow-y-auto">
         <ConnectionsPage conn={conn} />
       </div>

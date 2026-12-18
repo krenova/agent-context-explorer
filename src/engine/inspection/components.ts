@@ -47,7 +47,7 @@ export function buildComponents(call: CallRecord, prev: CallRecord | undefined, 
   const userMsg = msgs[historyLen]
   if (userMsg) {
     const text = userMsg.parts.flatMap((p) => (p.type === 'text' ? [p.text] : [])).join('\n')
-    add({ id: 'user', kind: 'user', title: 'Your message', field: `messages[${historyLen}]`, content: text, isNew: first })
+    add({ id: 'user', kind: 'user', title: call.meta?.parentRunId ? 'Task from orchestrator' : 'Your message', field: `messages[${historyLen}]`, content: text, isNew: first })
   }
 
   // Each earlier assistant message with tool calls, paired with the results that followed it.

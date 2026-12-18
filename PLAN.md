@@ -297,6 +297,7 @@ The frontend is the current prototype ported to React components:
 
 - **Visual style:** Tailwind and shadcn/ui in the OptionsLens style: zinc neutrals, one accent
   colour, segmented tabs, Outfit headings.
+- **Architecture tab (built):** a React Flow canvas. Drag nodes to move them; drag a skill, tool or MCP node onto another agent to move it there; click or drag a chip from **Add** to create one (agents always attach to the orchestrator). Every edge has arrows at both ends: prompt and respond, task and result, call and result (tools, solid; MCP, dotted), load and inject (skills, dashed). The side panel edits the selected node: name, description, instructions, SKILL.md text, MCP URL and allowed tools, built-in tool, parent. **Config** shows the agent setup the graph produces, **Tidy** and **Fit** arrange the view, and **Reset sample** restores the example. Nodes used by the selected turn are marked and the rest fade. The graph is saved in `localStorage`. Warnings (no orchestrator, an agent without a description, an MCP node without a URL) show above the canvas.
 - **Tabs:** Conversation (chat, turn list, inspector) and Architecture (React Flow canvas,
   palette, node panel with memory, limits, retries and hooks).
 - **Connections:** a new **Connections** panel holds the provider, key and model settings, with a
@@ -324,6 +325,7 @@ The frontend is the current prototype ported to React components:
 |---|---|---|
 | 1 | Connections | Both formats, MiniMax presets, calculator, loop, MCP client and test page; unit tests pass. **Built**; a live check with real keys is still needed. |
 | 1b | Live chat and inspector | **Built.** Chat with the orchestrator (calculator and clock tools), turn buttons, and a closable inspector: API calls, components, NEW markers and exact request and response. Checked with a mock provider in a real browser, light and dark. A content security policy is added at build time. |
+| 2a | Architecture canvas and real agents | **Built.** The Architecture tab (React Flow) edits one graph, and the agents are built from it. Sub-agents are tools on their parent with fresh history; skills load on demand; MCP tools come from real servers (Star Wars is in the sample); each API call is tagged with its agent and nested under the call that started it in the inspector. Checked in a real browser with a mock provider. Still to do from milestone 2: memory, limits, retries, knowledge bases and hooks. |
 | 2 | Engine | Sub-agents, skills, knowledge, memory, limits, retries, LLM-judge hooks and tracing, tested with mocked responses |
 | 3 | UI port | Conversation and Architecture tabs in React, driven by the engine and session files |
 | 4 | Session files and samples | Save and open work; samples run with no key in replay |

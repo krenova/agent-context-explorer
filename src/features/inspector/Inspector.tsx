@@ -35,7 +35,8 @@ export function Inspector({ turn, width, onClose }: { turn: Turn; width: number;
   const pick = (i: number) => { setCallIdx(i); setOpenIds(new Set()) }
 
   const call = turn.calls[callIdx]
-  const comps = call ? buildComponents(call, turn.calls[callIdx - 1], turn.historyLen) : []
+  const prevSameRun = call ? turn.calls.slice(0, callIdx).reverse().find((c) => c.meta?.runId === call.meta?.runId) : undefined
+  const comps = call ? buildComponents(call, prevSameRun, call.meta?.historyLen ?? turn.historyLen) : []
   const raw = call ? rawViews(call) : []
 
   return (
@@ -52,8 +53,12 @@ export function Inspector({ turn, width, onClose }: { turn: Turn; width: number;
           <div className="label">API calls</div>
           {turn.calls.map((c, i) => (
             <button key={i} onClick={() => pick(i)}
+              style={c.meta?.parentRunId ? { marginLeft: 16, width: 'calc(100% - 16px)' } : undefined}
               className={`w-full rounded-lg border px-3 py-2 text-left ${i === callIdx ? 'border-indigo-500 bg-indigo-50 dark:bg-indigo-950/40' : 'border-zinc-200 hover:bg-zinc-50 dark:border-zinc-800 dark:hover:bg-zinc-800'}`}>
-              <div className="text-sm font-semibold">API call {i + 1} <span className="font-normal text-zinc-500">· {summarize(c)}</span></div>
+              <div className="text-sm font-semibold">
+                {c.meta?.parentRunId && <span className="mr-1 text-zinc-400">↳</span>}API call {i + 1}
+                <span className="font-normal text-zinc-500"> · {c.meta ? `${c.meta.agentName}: ` : ''}{summarize(c)}</span>
+              </div>
               <div className="text-[11px] text-zinc-500">
                 {c.response ? `${c.response.usage.inputTokens.toLocaleString()} in · ${c.response.usage.outputTokens.toLocaleString()} out · ` : ''}
                 {c.durationMs != null ? `${(c.durationMs / 1000).toFixed(1)} s` : 'no response'}
@@ -64,7 +69,12 @@ export function Inspector({ turn, width, onClose }: { turn: Turn; width: number;
 
         {call && (
           <div className="space-y-2">
-            <div className="label">What was sent and received in call {callIdx + 1}</div>
+            <div className="label">What was sent and received in call {callIdx + 1}{call.meta ? ` · ${call.meta.agentName}` : ''}</div>
+            {call.meta?.parentRunId && (
+              <p className="text-xs text-zinc-500">
+                A sub-agent call, started by the orchestrator's tool call <code>{call.meta.parentToolCallId}</code>. The orchestrator never sees this call, only the sub-agent's final answer.
+              </p>
+            )}
             {comps.map((c) => (
               <div key={c.id} className="space-y-2">
                 <Row title={c.title} field={c.field} tokens={c.tokens} isNew={callIdx > 0 && c.isNew} kind={c.kind}

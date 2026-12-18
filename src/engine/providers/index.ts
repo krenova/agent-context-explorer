@@ -18,7 +18,21 @@ export function adapterFor(protocol: Protocol): ProtocolAdapter {
 }
 
 /** One API call, with everything the inspector needs. The key never leaves `conn`. */
+/** Which agent run an API call belongs to, so sub-agent calls can be shown nested under the call that started them. */
+export interface CallMeta {
+  agentId: string
+  agentName: string
+  runId: string
+  /** Run that delegated to this one (absent for the orchestrator). */
+  parentRunId?: string
+  /** The tool call, in the parent run, that started this run. */
+  parentToolCallId?: string
+  /** Messages in this run's history before its own first message. */
+  historyLen: number
+}
+
 export interface CallRecord {
+  meta?: CallMeta
   request: ModelRequest
   wire: WireRequest // headers already redacted
   status?: number

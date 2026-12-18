@@ -1,0 +1,177 @@
+import {
+  Background, BackgroundVariant, ConnectionMode, Controls, MarkerType, ReactFlow, ReactFlowProvider, useReactFlow,
+  type Edge, type OnNodeDrag,
+} from '@xyflow/react'
+import '@xyflow/react/dist/style.css'
+import { useEffect, useMemo, useState } from 'react'
+import { edgesOf, specFromGraph, usedNodeIds, validate } from '../../engine/setup/derive'
+import { HOST_KINDS, type GNode, type NodeKind } from '../../engine/setup/types'
+import type { Turn } from '../../engine/tracing/model'
+import { ResizeHandle } from '../../shared/ResizeHandle'
+import { usePanelWidth } from '../../shared/usePanelWidth'
+import { ArchNode, type ArchFlowNode } from './ArchNode'
+import { NodePanel } from './NodePanel'
+import type { Architecture } from './useArchitecture'
+
+const nodeTypes = { arch: ArchNode }
+const NODE_W = 200
+const NODE_H = 70
+
+function useDark() {
+  const [dark, setDark] = useState(() => document.documentElement.classList.contains('dark'))
+  useEffect(() => {
+    const o = new MutationObserver(() => setDark(document.documentElement.classList.contains('dark')))
+    o.observe(document.documentElement, { attributes: true, attributeFilter: ['class'] })
+    return () => o.disconnect()
+  }, [])
+  return dark
+}
+
+const PALETTE: { kind: NodeKind; label: string }[] = [
+  { kind: 'agent', label: 'Sub-agent' }, { kind: 'skill', label: 'Skill' }, { kind: 'tool', label: 'Tool' }, { kind: 'mcp', label: 'MCP server' },
+]
+
+const DASH: Record<string, string | undefined> = { prompt: undefined, task: undefined, tool: undefined, mcp: '2 4', skill: '6 4' }
+
+/** Which sides of the two nodes the line should leave from and arrive at. */
+function sides(a: GNode, b: GNode) {
+  const dx = b.x - a.x
+  const dy = b.y - a.y
+  if (Math.abs(dy) > Math.abs(dx) * 1.2) return dy > 0 ? { s: 'b', t: 't' } : { s: 't', t: 'b' }
+  return dx >= 0 ? { s: 'r', t: 'l' } : { s: 'l', t: 'r' }
+}
+
+function Canvas({ arch, turn }: { arch: Architecture; turn: Turn | null }) {
+  const { nodes, selectedId, setSelectedId, update, add } = arch
+  const rf = useReactFlow<ArchFlowNode>()
+  const dark = useDark()
+  const used = useMemo(() => (turn ? usedNodeIds(nodes, turn.calls) : new Set<string>()), [nodes, turn])
+
+  const flowNodes: ArchFlowNode[] = useMemo(() => nodes.map((n) => ({
+    id: n.id, type: 'arch', position: { x: n.x, y: n.y }, selected: n.id === selectedId,
+    data: { node: n, used: used.has(n.id), dim: !!turn && !used.has(n.id) },
+  })), [nodes, selectedId, used, turn])
+
+  const flowEdges: Edge[] = useMemo(() => edgesOf(nodes).map((e) => {
+    const a = nodes.find((n) => n.id === e.source)!
+    const b = nodes.find((n) => n.id === e.target)!
+    const sd = sides(a, b)
+    const hot = used.has(e.source) && used.has(e.target)
+    const focus = selectedId === e.source || selectedId === e.target
+    const color = hot ? '#6366f1' : dark ? '#71717a' : '#a1a1aa'
+    const marker = { type: MarkerType.ArrowClosed, color, width: 16, height: 16 }
+    return {
+      id: e.id, source: e.source, target: e.target, sourceHandle: sd.s, targetHandle: sd.t,
+      markerStart: marker, markerEnd: marker, label: focus || hot ? e.label : undefined, animated: hot,
+      style: { stroke: color, strokeWidth: hot ? 2 : 1.5, strokeDasharray: DASH[e.kind] },
+      labelStyle: { fontSize: 11, fill: dark ? '#d4d4d8' : '#52525b' },
+      labelBgStyle: { fill: dark ? '#18181b' : '#fafafa' },
+    }
+  }), [nodes, used, selectedId, dark])
+
+  /** The agent or orchestrator whose box contains this point, if any. */
+  const hostAt = (x: number, y: number, except?: string) =>
+    nodes.find((n) => HOST_KINDS.includes(n.kind) && n.id !== except && x >= n.x && x <= n.x + NODE_W && y >= n.y && y <= n.y + NODE_H)
+
+  const onNodeDragStop: OnNodeDrag<ArchFlowNode> = (_e, node) => {
+    const g = nodes.find((n) => n.id === node.id)
+    if (!g) return
+    const patch: Partial<GNode> = { x: Math.round(node.position.x), y: Math.round(node.position.y) }
+    if (['skill', 'tool', 'mcp'].includes(g.kind)) {
+      const host = hostAt(node.position.x + NODE_W / 2, node.position.y + NODE_H / 2, g.id)
+      if (host && host.id !== g.parent) patch.parent = host.id
+    }
+    update(g.id, patch)
+  }
+
+  const onDrop = (e: React.DragEvent) => {
+    e.preventDefault()
+    const kind = e.dataTransfer.getData('application/ace-kind') as NodeKind
+    if (!kind) return
+    const p = rf.screenToFlowPosition({ x: e.clientX, y: e.clientY })
+    const host = hostAt(p.x, p.y)
+    const id = add(kind, host?.id ?? selectedId, { x: Math.round(p.x - NODE_W / 2), y: Math.round(p.y - NODE_H / 2) })
+    if (id) setSelectedId(id)
+  }
+
+  return (
+    <ReactFlow<ArchFlowNode>
+      nodes={flowNodes} edges={flowEdges} nodeTypes={nodeTypes} className={dark ? "dark" : ""}
+      connectionMode={ConnectionMode.Loose} nodesConnectable={false} elementsSelectable fitView fitViewOptions={{ padding: 0.15 }}
+      minZoom={0.3} maxZoom={1.8} deleteKeyCode={null} proOptions={{ hideAttribution: true }}
+      onNodeClick={(_e, n) => setSelectedId(n.id)} onPaneClick={() => setSelectedId(null)}
+      onNodeDragStop={onNodeDragStop}
+      onDragOver={(e) => { e.preventDefault(); e.dataTransfer.dropEffect = 'copy' }} onDrop={onDrop}
+    >
+      <Background variant={BackgroundVariant.Dots} gap={20} size={1} />
+      <Controls showInteractive={false} />
+    </ReactFlow>
+  )
+}
+
+function Toolbar({ arch, onConfig, config, canvasKey, refit }: { arch: Architecture; onConfig: () => void; config: boolean; canvasKey: number; refit: () => void }) {
+  void canvasKey
+  const host = arch.nodes.find((n) => n.id === arch.selectedId && HOST_KINDS.includes(n.kind))
+  return (
+    <div className="flex flex-wrap items-center gap-2">
+      <span className="label mr-1">Add</span>
+      {PALETTE.map((p) => (
+        <button key={p.kind} className="btn-outline cursor-grab" draggable
+          title={`Click to add${host ? ` to ${host.title}` : ' to the orchestrator'}, or drag onto an agent`}
+          onDragStart={(e) => { e.dataTransfer.setData('application/ace-kind', p.kind); e.dataTransfer.effectAllowed = 'copy' }}
+          onClick={() => { const id = arch.add(p.kind, arch.selectedId); if (id) arch.setSelectedId(id) }}>
+          + {p.label}
+        </button>
+      ))}
+      <span className="mx-1 h-5 w-px bg-zinc-200 dark:bg-zinc-700" />
+      <button className="btn-outline" onClick={() => { arch.tidyUp(); refit() }}>Tidy</button>
+      <button className="btn-outline" onClick={refit}>Fit</button>
+      <button className={config ? 'btn' : 'btn-outline'} onClick={onConfig}>Config</button>
+      <button className="btn-outline" onClick={() => { if (confirm('Replace the architecture with the sample?')) { arch.reset(); refit() } }}>Reset sample</button>
+    </div>
+  )
+}
+
+function Inner({ arch, turn }: { arch: Architecture; turn: Turn | null }) {
+  const rf = useReactFlow()
+  const [config, setConfig] = useState(false)
+  const panel = usePanelWidth('ace-w-archpanel', 340, 260, 640)
+  const selected = arch.nodes.find((n) => n.id === arch.selectedId) ?? null
+  const problems = useMemo(() => validate(arch.nodes), [arch.nodes])
+  const spec = useMemo(() => specFromGraph(arch.nodes), [arch.nodes])
+  const refit = () => setTimeout(() => rf.fitView({ padding: 0.15, duration: 250 }), 50)
+
+  return (
+    <div className="flex h-full min-h-0 flex-col gap-3">
+      <Toolbar arch={arch} config={config} onConfig={() => setConfig((c) => !c)} canvasKey={0} refit={refit} />
+      {problems.length > 0 && (
+        <ul className="rounded-lg border border-amber-300 bg-amber-50 px-3 py-2 text-xs text-amber-900 dark:border-amber-700 dark:bg-amber-950/40 dark:text-amber-200">
+          {problems.map((p) => <li key={p}>{p}</li>)}
+        </ul>
+      )}
+      <div className="flex min-h-0 flex-1 gap-4">
+        <div className="card min-w-0 flex-1 overflow-hidden"><Canvas arch={arch} turn={turn} /></div>
+        {(selected || config) && (
+          <>
+            <ResizeHandle label="Resize the edit panel" width={panel.width} onResize={panel.setWidth} onReset={panel.reset} />
+            <aside className="card shrink-0 overflow-y-auto" style={{ width: panel.width }}>
+              {config
+                ? (
+                  <div className="grid gap-3 p-4">
+                    <div className="label">Config (what the agents are built from)</div>
+                    <pre className="code max-h-none">{JSON.stringify(spec, null, 2)}</pre>
+                    <button className="btn-outline" onClick={() => navigator.clipboard.writeText(JSON.stringify(spec, null, 2))}>Copy</button>
+                  </div>
+                )
+                : selected && <NodePanel key={selected.id} arch={arch} node={selected} />}
+            </aside>
+          </>
+        )}
+      </div>
+    </div>
+  )
+}
+
+export function ArchitectureTab({ arch, turn }: { arch: Architecture; turn: Turn | null }) {
+  return <ReactFlowProvider><Inner arch={arch} turn={turn} /></ReactFlowProvider>
+}

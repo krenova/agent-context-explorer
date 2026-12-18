@@ -78,9 +78,6 @@ export function ConnectionsPage({ conn }: { conn: ReturnType<typeof useConnectio
               value={s.apiKey} onChange={(e) => set({ apiKey: e.target.value })} />
           </label>
         </div>
-        <label className="grid gap-1 text-sm">Orchestrator instructions (system prompt)
-          <textarea className="field min-h-20" value={s.instructions} onChange={(e) => set({ instructions: e.target.value })} />
-        </label>
         <div className="label">Generation settings</div>
         <div className="grid gap-3 sm:grid-cols-3">
           <label className="grid gap-1 text-sm">Max tokens

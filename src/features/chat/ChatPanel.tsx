@@ -41,6 +41,7 @@ export function ChatPanel({ turns, busy, selected, ready, onSend, onSelect }: Pr
                   selected === t.id ? 'border-indigo-500 bg-indigo-50 dark:bg-indigo-950/40' : 'border-zinc-200 bg-zinc-50 dark:border-zinc-800 dark:bg-zinc-900'}`}>
                 {t.output || <span className="text-zinc-500">(no text answer)</span>}
                 {t.error && <div className="mt-1 text-xs text-red-600 dark:text-red-400">{t.error}</div>}
+                {t.warnings.map((w) => <div key={w} className="mt-1 text-xs text-amber-700 dark:text-amber-400">{w}</div>)}
                 <div className="mt-1 text-[11px] text-zinc-500">{t.calls.length} API call{t.calls.length === 1 ? '' : 's'} · {(t.durationMs / 1000).toFixed(1)} s · click to inspect</div>
               </button>
             </div>

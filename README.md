@@ -24,8 +24,8 @@ npm run build      # production build in dist/
 
 Built so far: OpenAI and Anthropic formats (MiniMax and OpenRouter presets), a small agent loop with
 calculator and clock tools, an MCP client, and a Conversation tab with turn buttons and a context
-inspector that shows every API call exactly as sent and received. Next: the architecture canvas, then
-sub-agents, memory, limits and session files. See `PLAN.md`.
+inspector that shows every API call exactly as sent and received. An editable Architecture canvas drives real sub-agents, skills and MCP tools. Next: memory, limits,
+retries, knowledge bases, hooks and session files. See `PLAN.md`.
 
 ## Advice for students
 
