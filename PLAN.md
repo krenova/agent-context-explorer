@@ -309,7 +309,7 @@ One JSON file, downloaded from the session list (the ↓ next to a session) and 
 - **Never saved:** API keys. The key is also scrubbed from the text if it ever appeared in a message. A test checks this.
 - **On open:** the file is checked in `session/io.ts` (`parseSession`); damaged or foreign files give a clear message. The setup, turns and history are restored; the user's own connection and key are left alone.
 - **Download all** writes every session into one file: `{"format": "agent-context-explorer-sessions", "version": 1, "savedAt": "…", "sessions": [ …session files… ]}`. **Open file** reads either kind (`parseSessions`) and adds the sessions next to the ones already there, so nothing is overwritten. Older files without a `name` still open.
-- **Setup only:** **Save setup** and **Open setup** (Architecture tab) use the same file with no turns.
+- **Setup only:** an architecture download (Architectures menu) uses the same file with no turns.
 - **Samples:** not built yet. Sample sessions for no-key exploring are a possible later addition.
 
 ---
@@ -320,7 +320,7 @@ The frontend is the current prototype ported to React components:
 
 - **Visual style:** Tailwind and shadcn/ui in the OptionsLens style: zinc neutrals, one accent
   colour, segmented tabs, Outfit headings.
-- **Architecture tab (built):** a React Flow canvas. Drag nodes to move them; drag a skill, tool or MCP node onto another agent to move it there; click or drag a chip from **Add** to create one (agents always attach to the orchestrator). Every edge has arrows at both ends: prompt and respond, task and result, call and result (tools, solid; MCP, dotted), load and inject (skills, dashed). The side panel edits the selected node: name, description, instructions, SKILL.md text, MCP URL and allowed tools, built-in tool, parent. **Config** shows the agent setup the graph produces, **Tidy** and **Fit** arrange the view, and **Reset sample** restores the example. Nodes used by the selected turn are marked and the rest fade. The graph is saved in `localStorage`. Warnings (no orchestrator, an agent without a description, an MCP node without a URL) show above the canvas.
+- **Architecture tab (built):** a React Flow canvas. Drag nodes to move them; drag a skill, tool or MCP node onto another agent to move it there; click or drag a chip from **Add** to create one (agents always attach to the orchestrator). Every edge has arrows at both ends: prompt and respond, task and result, call and result (tools, solid; MCP, dotted), load and inject (skills, dashed). The side panel edits the selected node: name, description, instructions, SKILL.md text, MCP URL and allowed tools, built-in tool, parent. **Architectures** opens the built-in and saved architectures, **Config** shows the agent setup the graph produces, and **Tidy** and **Fit** arrange the view. Nodes used by the selected turn are marked and the rest fade. The graph is saved in `localStorage`. Warnings (no orchestrator, an agent without a description, an MCP node without a URL) show above the canvas.
 - **Tabs:** Conversation (chat, turn list, inspector) and Architecture (React Flow canvas,
   palette, node panel with memory, limits, retries and hooks).
 - **Connections:** a new **Connections** panel holds the provider, key and model settings, with a
@@ -387,6 +387,23 @@ tab loses nothing.
   hidden. If the browser refuses (for example, storage is full), the list shows a message suggesting a
   download.
 
+### Built-in architectures, saved architectures and recorded examples (built)
+
+- **Architectures button** (first in the Architecture toolbar) replaces Save setup, Open setup and Reset sample.
+- **Built-in ladder** (`src/engine/samples/presets.ts`): Level 1 Persona (a Socratic tutor, one agent, no tools),
+  Level 2 Tools (Calculator and Clock), Level 3 Skills and knowledge (a "Brief writer" skill and a "Course notes"
+  knowledge base), Level 4 Orchestrator and sub-agents (a Maths agent with its own calculator and an "Answer length"
+  rule hook), and an Extra level with a real MCP server (marked as optional, since public servers can disappear).
+  Each level has "What to look for" notes. The default canvas is now Level 4, with no MCP.
+- **Using an architecture** starts a new session, or reuses the open one when it has no turns yet.
+- **Yours:** save the canvas by name, open, save over, rename, download, delete, or open a file. Saved in
+  `localStorage` (`ace-architectures-v1`). Code hooks from opened files arrive switched off.
+- **Recorded examples (no key):** Levels 1 to 4 each have a scripted conversation (`replay.ts`). The real agent
+  loop runs, with tools, skills, knowledge-base search and hooks, against a fake provider at
+  `recorded-example.invalid`, so the inspector shows real API calls. The session is labelled "Recorded example"
+  and the lesson notes sit above the chat. Examples open from the Architectures menu or the session list.
+  The scripted replies can later be swapped for real recordings.
+
 ### Responsive layout (built)
 
 The app works on phones, tablets, laptops and desktops (breakpoints: phone under 768 px, tablet under
@@ -425,7 +442,7 @@ The app works on phones, tablets, laptops and desktops (breakpoints: phone under
 | 2a | Architecture canvas and real agents | **Built.** The Architecture tab (React Flow) edits one graph, and the agents are built from it. Sub-agents are tools on their parent with fresh history; skills load on demand; MCP tools come from real servers (Star Wars is in the sample); each API call is tagged with its agent and nested under the call that started it in the inspector. Checked in a real browser with a mock provider. Still to do from milestone 2: memory, limits, retries, knowledge bases and hooks. |
 | 2 | Engine | **Built.** Memory strategies (everything, last N turns, token budget, summarise) for the orchestrator and remember-last-tasks for sub-agents; limits (API calls, tool calls, tokens); tool and MCP retries; knowledge bases (BM25, injected or as a search tool); LLM-judge hooks on the answer (retry, block, warn) or before tool calls. 55 tests with mocked responses. |
 | 3 | UI port | **Built.** Conversation, Architecture (with knowledge-base and hook nodes, and memory, limits and retries in the side panel) and Connection tabs, an inspector with a By API call and a Grouped by part view, and a text size control. Checked in a real browser with a mock provider, light and dark. |
-| 4 | Session files and samples | **Built:** sessions saved in the browser with a session list, session files (one or all), Save and Open setup. Sample sessions for no-key replay are not built. |
+| 4 | Session files and samples | **Built:** sessions saved in the browser with a session list, session files (one or all), a built-in architecture ladder, saved architectures, and recorded examples for Levels 1 to 4 that need no key. |
 | 5 | Publish | **Live** on GitHub Pages. Still to do: a live check with real provider keys, and a 3 to 5 person trial before class. |
 
 ---

@@ -9,13 +9,15 @@ export interface ArchNodeData extends Record<string, unknown> {
 }
 export type ArchFlowNode = Node<ArchNodeData, 'arch'>
 
+const HOOK_TYPE: Record<string, string> = { llm: 'LLM judge', rule: 'Rule', code: 'JavaScript' }
+const HOOK_WHEN: Record<string, string> = { turn_start: 'on each message', tool_call: 'before tool calls', tool_result: 'after tool results', output: 'on the answer' }
 const KIND_LABEL: Record<string, string> = { user: 'User', orch: 'Orchestrator', agent: 'Sub-agent', skill: 'Skill', tool: 'Tool', mcp: 'MCP server', kb: 'Knowledge base', hook: 'Hook' }
 
 function sub(n: GNode): string {
   if (n.kind === 'mcp') { try { return new URL(n.url ?? '').host } catch { return n.url || 'no URL yet' } }
   if (n.kind === 'tool') return n.builtin ?? ''
   if (n.kind === 'kb') return `${n.kbMode === 'inject' ? 'injected every turn' : 'searched as a tool'} · ${n.docs?.length ?? 0} doc${n.docs?.length === 1 ? '' : 's'}`
-  if (n.kind === 'hook') return `LLM judge · ${n.hookEvent === 'tool_call' ? 'before tool calls' : 'on the answer'} · ${n.onFail ?? 'retry'}`
+  if (n.kind === 'hook') return `${n.disabled ? 'off · ' : ''}${HOOK_TYPE[n.hookType ?? 'llm']} · ${HOOK_WHEN[n.hookEvent ?? 'output']} · ${n.onFail ?? 'retry'}`
   return n.desc
 }
 

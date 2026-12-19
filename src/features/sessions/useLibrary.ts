@@ -100,7 +100,8 @@ export function useLibrary(opts: Options) {
   const show = useCallback(async (stored: StoredSession, lock: () => void) => {
     // Fill in fields older setups lack now, so opening a session does not count as a change.
     const s = { ...stored, setup: withDefaults(stored.setup) }
-    release.current?.()
+    // Reopening the same session keeps its lock.
+    if (release.current !== lock) release.current?.()
     release.current = lock
     active.current = s
     lastSaved.current = fingerprint(s)
@@ -109,8 +110,8 @@ export function useLibrary(opts: Options) {
     await refresh()
   }, [refresh])
 
-  const startNew = useCallback(async (setup: GNode[]) => {
-    const s = newSession(setup)
+  const startNew = useCallback(async (setup: GNode[], extra: Partial<StoredSession> = {}) => {
+    const s = { ...newSession(setup), ...extra }
     await backend.current.put(s)
     const lock = (await tryLock(s.id)) ?? (() => {})
     await show(s, lock)
@@ -200,8 +201,32 @@ export function useLibrary(opts: Options) {
       announce()
     }),
 
-    /** A new, empty conversation with the given architecture. */
-    create: busyGuard(async (setup: GNode[]) => { await flush(); await startNew(setup) }),
+    /** A new, empty conversation with the given architecture (and a name, e.g. from a built-in architecture). */
+    create: busyGuard(async (setup: GNode[], extra: { name?: string; presetId?: string } = {}) => { await flush(); await startNew(setup, extra) }),
+
+    /** Uses this architecture: in the open session if it has no turns yet, otherwise in a new session. */
+    useArchitecture: busyGuard(async (setup: GNode[], extra: { name?: string; presetId?: string } = {}) => {
+      await flush()
+      const a = active.current
+      if (a && !o.current.current().turns.length) {
+        const next: StoredSession = { ...a, setup: structuredClone(setup), name: extra.name ?? a.name, presetId: extra.presetId, example: undefined, updatedAt: Date.now() }
+        await backend.current.put(clean(next, o.current.secrets))
+        await show(next, release.current ?? (() => {}))
+        announce()
+        return
+      }
+      await startNew(setup, extra)
+    }),
+
+    /** Adds a finished session (a recorded example) and opens it. */
+    addSession: busyGuard(async (s: { name: string; setup: GNode[]; turns: Turn[]; history: Message[]; presetId?: string; example?: boolean }) => {
+      await flush()
+      const stored: StoredSession = { ...newSession(s.setup), name: s.name, turns: s.turns, history: s.history, presetId: s.presetId, example: s.example }
+      await backend.current.put(stored)
+      const lock = (await tryLock(stored.id)) ?? (() => {})
+      await show(stored, lock)
+      announce()
+    }),
 
     duplicate: busyGuard(async () => {
       await flush()

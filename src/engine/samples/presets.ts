@@ -1,0 +1,201 @@
+// The built-in architectures: a ladder from one persona to an orchestrator with sub-agents.
+// Each has lesson notes (what to look for in the inspector), and most come with a recorded example
+// conversation: scripted model replies that the real engine replays, so it can be explored without a key.
+import { sampleGraph } from '../setup/sample'
+import { DEFAULT_LIMITS, DEFAULT_MEMORY, type GNode } from '../setup/types'
+
+/** One scripted model reply, in OpenAI chat-completions JSON (what the replay's fake provider returns). */
+export type ScriptedReply = Record<string, unknown>
+
+export interface SampleScript {
+  /** One entry per user message: the message and the model replies in the order the engine asks for them. */
+  turns: { user: string; replies: ScriptedReply[] }[]
+}
+
+export interface Preset {
+  id: string
+  /** Shown before the name, e.g. "Level 2". */
+  level: string
+  name: string
+  summary: string
+  /** What to look for in the inspector. */
+  lookFor: string[]
+  graph: () => GNode[]
+  sample?: SampleScript
+  /** Shown as a caution, e.g. for presets that need an outside server. */
+  caution?: string
+}
+
+const usage = (i: number, o: number) => ({ prompt_tokens: i, completion_tokens: o })
+const say = (text: string, thinking: string, u = usage(400, 80)): ScriptedReply =>
+  ({ model: 'sample-model', choices: [{ finish_reason: 'stop', message: { content: text, reasoning_content: thinking } }], usage: u })
+const call = (id: string, name: string, args: Record<string, unknown>, thinking: string, u = usage(400, 40)): ScriptedReply =>
+  ({ model: 'sample-model', choices: [{ finish_reason: 'tool_calls', message: { content: null, reasoning_content: thinking, tool_calls: [{ id, type: 'function', function: { name, arguments: JSON.stringify(args) } }] } }], usage: u })
+
+const user = (): GNode => ({ id: 'user', kind: 'user', title: 'User', desc: 'You, typing in the chat.', x: 40, y: 260 })
+const orch = (body: string, extra: Partial<GNode> = {}): GNode => ({
+  id: 'orch', kind: 'orch', title: 'Orchestrator', desc: 'Receives your message and answers it.', body, x: 380, y: 260,
+  memory: { ...DEFAULT_MEMORY }, limits: { ...DEFAULT_LIMITS }, ...extra,
+})
+
+const COURSE_NOTES = `# Agent design basics
+
+## Context window
+The context window is everything the model reads in one API call: the system instructions, the tool definitions, the conversation history and the newest message. The model has no other memory. Anything not in the window does not exist for it.
+
+## Tools
+A tool is code the application runs on the model's behalf. The model only sees the tool's name, description and arguments. When it wants a tool, it replies with a tool call instead of an answer; the application runs the tool and sends the result back in a new API call.
+
+## Skills
+A skill is a set of instructions the agent loads only when it needs them. Until then only a one-line description sits in the system prompt, which keeps the context small.
+
+## Memory
+Because every call replays the history, long conversations get expensive. A memory strategy trims the history: keep the last few turns, keep a token budget, or replace old turns with a summary.`
+
+export const PRESETS: Preset[] = [
+  {
+    id: 'persona', level: 'Level 1', name: 'Persona',
+    summary: 'One agent with a character and no tools. The simplest possible agent: a system prompt and a conversation.',
+    lookFor: [
+      'Open the first API call: it has only two parts, the system instructions and your message.',
+      'Send a second message and open its call: the first exchange is now in the history. The model remembers nothing by itself; the app sends the history every time.',
+      'Change the persona on the Architecture tab, ask the same question, and compare the two calls.',
+    ],
+    graph: () => [user(), orch(
+      'You are a Socratic tutor for a university course. Never give the answer straight away. Reply with one or two short guiding questions that help the student reason towards it, and build on what they already said. If the student is stuck after two attempts, give a small hint. Be warm and encouraging.',
+      { title: 'Socratic tutor', desc: 'A tutor who answers questions with questions.', formatHint: false },
+    )],
+    sample: {
+      turns: [
+        {
+          user: 'What is a p-value?',
+          replies: [say(
+            'Good question to start with. Imagine you flip a coin 10 times and get 9 heads. Before deciding whether the coin is unfair, what would you want to know about how often 9 or more heads happens with a fair coin?',
+            'The student wants a definition. As a Socratic tutor I should not define it, but lead them to the idea of "how surprising is this result if nothing special is going on".',
+          )],
+        },
+        {
+          user: 'I guess how likely it is to happen by chance?',
+          replies: [say(
+            'Exactly, that is the heart of it. Now, if that chance turned out to be very small, say 1 in 100, what would that make you think about the idea that the coin is fair?',
+            'They got the key idea: probability under the "nothing special" assumption. Next, connect a small probability to doubting that assumption, which is what the p-value is used for.',
+            usage(520, 70),
+          )],
+        },
+      ],
+    },
+  },
+  {
+    id: 'tools', level: 'Level 2', name: 'Tools',
+    summary: 'One agent with a calculator and a clock. It shows how the model asks for a tool and the app runs it.',
+    lookFor: [
+      'Call 1 has a new part, the tool definitions: the model sees only names, descriptions and arguments, never the code.',
+      'Call 1 ends with a tool call instead of an answer. The app runs the calculator and sends the result back in call 2.',
+      'Turn 2 says "that": the model can only work out what "that" means because turn 1 is in its history.',
+    ],
+    graph: () => [user(),
+      orch('You are a helpful assistant in a teaching demo. Use the calculator for any arithmetic and get_current_time for dates or times. Keep answers short.', { desc: 'Answers questions, using tools when it needs them.' }),
+      { id: 'T1', kind: 'tool', title: 'Calculator', desc: 'Arithmetic.', builtin: 'calculator', parent: 'orch', x: 300, y: 60 },
+      { id: 'T2', kind: 'tool', title: 'Clock', desc: 'Current date and time.', builtin: 'get_current_time', parent: 'orch', x: 560, y: 60 },
+    ],
+    sample: {
+      turns: [
+        {
+          user: 'What is (17.5 × 4) − 2^5?',
+          replies: [
+            call('call_1', 'calculator', { expression: '(17.5*4)-2^5' }, 'This is arithmetic, so I should use the calculator rather than work it out myself.'),
+            say('(17.5 × 4) − 2⁵ = **38**.', 'The calculator returned 38.', usage(470, 20)),
+          ],
+        },
+        {
+          user: 'And if I divide that by 4?',
+          replies: [
+            call('call_2', 'calculator', { expression: '38/4' }, '"That" is the 38 from before. Divide it by 4 with the calculator.', usage(520, 30)),
+            say('38 ÷ 4 = **9.5**.', 'The calculator returned 9.5.', usage(560, 15)),
+          ],
+        },
+      ],
+    },
+  },
+  {
+    id: 'skills', level: 'Level 3', name: 'Skills and knowledge',
+    summary: 'An agent with a skill it loads only when needed and a knowledge base it can search. It shows what gets added to the context, and when.',
+    lookFor: [
+      'In call 1 the skill is just one line in the system instructions. In call 2 its full text arrives as a tool result.',
+      'The knowledge base is a search tool: the passages appear as a tool result in call 3, ranked by keyword match.',
+      'Compare the input tokens of calls 1, 2 and 3: each loaded skill or passage makes the next call bigger.',
+    ],
+    graph: () => [user(),
+      orch('You are a course assistant in a teaching demo. Answer questions about the course using the course notes; search them before answering. Keep answers short.', { desc: 'Answers questions about the course.' }),
+      {
+        id: 'S1', kind: 'skill', title: 'Brief writer', desc: 'Write answers as a two-line brief.',
+        body: '# Brief writer\n\nWhen asked for a brief, answer in exactly two lines:\n1. The answer in one sentence.\n2. One line saying where it was found.',
+        parent: 'orch', x: 300, y: 60,
+      },
+      { id: 'K1', kind: 'kb', title: 'Course notes', desc: 'Notes on agent design.', kbMode: 'tool', topK: 2, docs: [{ name: 'agent-design-basics.md', text: COURSE_NOTES }], parent: 'orch', x: 560, y: 60 },
+    ],
+    sample: {
+      turns: [{
+        user: 'Give me a brief: what is a context window?',
+        replies: [
+          call('call_1', 'load_skill', { name: 'brief_writer' }, 'The user asked for a brief, and there is a skill for that. Load it first.'),
+          call('call_2', 'search_course_notes', { query: 'context window' }, 'Now find what the course notes say about the context window.', usage(560, 30)),
+          say('1. The context window is everything the model reads in one API call: instructions, tool definitions, history and the newest message.\n2. Found in the course notes, section "Context window".',
+            'The passage defines it clearly. Write it as the two-line brief the skill asks for.', usage(900, 60)),
+        ],
+      }],
+    },
+  },
+  {
+    id: 'subagents', level: 'Level 4', name: 'Orchestrator and sub-agents',
+    summary: 'An orchestrator that delegates calculations to a maths agent, with a rule that checks the answer. It shows nested calls and fresh context for each sub-agent.',
+    lookFor: [
+      'The orchestrator never sees the calculator. It sees a tool called maths_agent and writes it a task.',
+      'The maths agent’s calls are nested under the orchestrator’s: they start with no history, only the task.',
+      'The step list shows the hook “Answer length” running on the final answer with no API call: it is a rule.',
+    ],
+    graph: () => [user(),
+      orch('You are the orchestrator in a teaching demo. Delegate any calculation to the Maths agent. Answer simple questions yourself and use get_current_time for the date or time. Keep answers short.', { desc: 'Receives your message and decides who should handle it.' }),
+      { id: 'T1', kind: 'tool', title: 'Clock', desc: 'Current date and time.', builtin: 'get_current_time', parent: 'orch', x: 300, y: 60 },
+      {
+        id: 'H1', kind: 'hook', title: 'Answer length', desc: 'A rule: keeps answers under 600 characters.', hookType: 'rule', hookEvent: 'output',
+        rule: { check: 'longer_than', value: '600', caseSensitive: false, inject: '' }, onFail: 'retry', parent: 'orch', x: 560, y: 60,
+      },
+      {
+        id: 'A2', kind: 'agent', title: 'Maths agent', desc: 'Delegate any calculation. Returns the final answer only.',
+        body: 'You are a maths agent. Always use the calculator tool for arithmetic and reply with the number and one short sentence.',
+        parent: 'orch', x: 760, y: 300, memory: { ...DEFAULT_MEMORY }, limits: { ...DEFAULT_LIMITS },
+      },
+      { id: 'T2', kind: 'tool', title: 'Calculator', desc: 'Arithmetic.', builtin: 'calculator', parent: 'A2', x: 1040, y: 300 },
+    ],
+    sample: {
+      turns: [{
+        user: 'A class of 28 students splits into groups of 4. How many groups is that, and how many if 8 more students join?',
+        replies: [
+          call('call_1', 'maths_agent', { task: 'Work out 28 / 4, and (28 + 8) / 4. Give both numbers.' }, 'Two calculations. Delegate them to the Maths agent with a clear task.'),
+          call('call_2', 'calculator', { expression: '28/4' }, 'First calculation.', usage(300, 25)),
+          call('call_3', 'calculator', { expression: '(28+8)/4' }, 'Second calculation.', usage(340, 25)),
+          say('28 / 4 = 7 groups, and (28 + 8) / 4 = 9 groups.', 'Both results are in.', usage(380, 25)),
+          say('That is **7 groups** of 4. With 8 more students (36 in total) it becomes **9 groups**.', 'The Maths agent answered both. Reply briefly.', usage(620, 40)),
+        ],
+      }],
+    },
+  },
+  {
+    id: 'mcp', level: 'Extra', name: 'MCP server',
+    summary: 'Level 4 plus a Star Wars agent whose tools come from a public MCP server on the web.',
+    lookFor: [
+      'The Star Wars agent’s tool definitions come from the server at the start of the run: open its first call to see them.',
+      'Tool names are prefixed with the server’s name, e.g. star_wars_mcp__…',
+    ],
+    caution: 'Needs an outside server (swapi.build). If that server changes or goes away, this example stops working. No recorded example.',
+    graph: sampleGraph,
+  },
+]
+
+/** The architecture shown on the first visit. */
+export const DEFAULT_PRESET = 'subagents'
+
+export function presetGraph(id: string): GNode[] {
+  return (PRESETS.find((p) => p.id === id) ?? PRESETS.find((p) => p.id === DEFAULT_PRESET)!).graph()
+}

@@ -7,10 +7,7 @@ import { useEffect, useMemo, useState } from 'react'
 import { edgesOf, NODE_H, NODE_W, specFromGraph, usedNodeIds, validate } from '../../engine/setup/derive'
 import { HOST_KINDS, type GNode, type NodeKind } from '../../engine/setup/types'
 import type { Turn } from '../../engine/tracing/model'
-import { quarantineCode } from '../../engine/agents/rules'
-import { buildSession, download, parseSession, sessionFileName } from '../../engine/session/io'
 import type { ConnectionSettings } from '../connections/useConnection'
-import { OpenFile } from '../../shared/OpenFile'
 import { useAccentHex } from '../settings/appearance'
 import { ResizeHandle } from '../../shared/ResizeHandle'
 import { usePanelWidth } from '../../shared/usePanelWidth'
@@ -133,12 +130,14 @@ function Canvas({ arch, turn }: { arch: Architecture; turn: Turn | null }) {
   )
 }
 
-function Toolbar({ arch, onConfig, config, canvasKey, refit }: { arch: Architecture; onConfig: () => void; config: boolean; canvasKey: number; refit: () => void }) {
+function Toolbar({ arch, onConfig, config, canvasKey, refit, library }: { arch: Architecture; onConfig: () => void; config: boolean; canvasKey: number; refit: () => void; library?: React.ReactNode }) {
   void canvasKey
   const host = arch.nodes.find((n) => n.id === arch.selectedId && HOST_KINDS.includes(n.kind))
   return (
     // On a phone the toolbar is one row that scrolls sideways.
     <div className="-mx-1 flex items-center gap-2 overflow-x-auto px-1 pb-1 md:mx-0 md:flex-wrap md:overflow-visible md:px-0 md:pb-0 [&>*]:shrink-0">
+      {library}
+      <span className="mx-1 h-5 w-px bg-zinc-200 dark:bg-zinc-700" />
       <span className="label mr-1 hidden md:inline">Add</span>
       {PALETTE.map((p) => (
         <button key={p.kind} className="btn-outline cursor-grab" draggable
@@ -152,20 +151,11 @@ function Toolbar({ arch, onConfig, config, canvasKey, refit }: { arch: Architect
       <button className="btn-outline" onClick={() => { arch.tidyUp(); refit() }}>Tidy</button>
       <button className="btn-outline" onClick={refit}>Fit</button>
       <button className={config ? 'btn' : 'btn-outline'} onClick={onConfig}>Config</button>
-      <button className="btn-outline" onClick={() => download(sessionFileName('setup'), buildSession({ setup: arch.nodes, turns: [], history: [] }))}>Save setup</button>
-      <OpenFile label="Open setup" onText={(t) => {
-        try {
-          const { nodes, count } = quarantineCode(parseSession(t).setup)
-          arch.replace(nodes); refit()
-          if (count) alert(`This setup has ${count} JavaScript hook${count === 1 ? '' : 's'}. ${count === 1 ? 'It is' : 'They are'} switched off until you have read the code and switched ${count === 1 ? 'it' : 'them'} on.`)
-        } catch (e) { alert(e instanceof Error ? e.message : String(e)) }
-      }} />
-      <button className="btn-outline" onClick={() => { if (confirm('Replace the architecture with the sample?')) { arch.reset(); refit() } }}>Reset sample</button>
     </div>
   )
 }
 
-function Inner({ arch, turn, onClearTurn, conn }: { arch: Architecture; turn: Turn | null; onClearTurn: () => void; conn?: ConnectionSettings }) {
+function Inner({ arch, turn, onClearTurn, conn, library }: { arch: Architecture; turn: Turn | null; onClearTurn: () => void; conn?: ConnectionSettings; library?: React.ReactNode }) {
   const rf = useReactFlow<ArchFlowNode>()
   const [config, setConfig] = useState(false)
   const panel = usePanelWidth('ace-w-archpanel', 340, 260, 640)
@@ -173,6 +163,9 @@ function Inner({ arch, turn, onClearTurn, conn }: { arch: Architecture; turn: Tu
   const problems = useMemo(() => validate(arch.nodes), [arch.nodes])
   const spec = useMemo(() => specFromGraph(arch.nodes), [arch.nodes])
   const refit = () => setTimeout(() => fitDiagram(rf), 80)
+  // A different architecture was loaded (a session, a built-in one, a saved one): fit it on screen.
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  useEffect(() => { refit() }, [arch.generation])
   const bp = useBreakpoint()
   const closePanel = () => { setConfig(false); arch.setSelectedId(null) }
   const panelBody = config
@@ -187,7 +180,7 @@ function Inner({ arch, turn, onClearTurn, conn }: { arch: Architecture; turn: Tu
 
   return (
     <div className="flex h-full min-h-0 flex-col gap-3">
-      <Toolbar arch={arch} config={config} onConfig={() => setConfig((c) => !c)} canvasKey={0} refit={refit} />
+      <Toolbar arch={arch} config={config} onConfig={() => setConfig((c) => !c)} canvasKey={0} refit={refit} library={library} />
       {turn && (
         <div className="flex flex-wrap items-center gap-x-3 gap-y-1 rounded-lg border border-indigo-200 bg-indigo-50 px-3 py-1.5 text-xs text-indigo-900 dark:border-indigo-900 dark:bg-indigo-950/40 dark:text-indigo-200">
           <span className="h-2 w-2 rounded-full bg-indigo-500" />
@@ -226,6 +219,6 @@ function Inner({ arch, turn, onClearTurn, conn }: { arch: Architecture; turn: Tu
   )
 }
 
-export function ArchitectureTab({ arch, turn, onClearTurn, conn }: { arch: Architecture; turn: Turn | null; onClearTurn: () => void; conn?: ConnectionSettings }) {
-  return <ReactFlowProvider><Inner arch={arch} turn={turn} onClearTurn={onClearTurn} conn={conn} /></ReactFlowProvider>
+export function ArchitectureTab({ arch, turn, onClearTurn, conn, library }: { arch: Architecture; turn: Turn | null; onClearTurn: () => void; conn?: ConnectionSettings; library?: React.ReactNode }) {
+  return <ReactFlowProvider><Inner arch={arch} turn={turn} onClearTurn={onClearTurn} conn={conn} library={library} /></ReactFlowProvider>
 }

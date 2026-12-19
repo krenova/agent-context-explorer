@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import { displayName, type SessionMeta } from '../../engine/session/library'
 import { download, sessionFileName } from '../../engine/session/io'
 import { OpenFile } from '../../shared/OpenFile'
+import { PRESETS, type Preset } from '../../engine/samples/presets'
 import type { Library } from './useLibrary'
 
 function ago(t: number, now = Date.now()) {
@@ -17,6 +18,8 @@ function ago(t: number, now = Date.now()) {
 const fileSafe = (name: string) => name.replace(/[^\w-]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 40).toLowerCase()
 
 interface Props {
+  /** Opens a built-in architecture's recorded example as a new session. */
+  onExample: (p: Preset) => void
   lib: Library
   /** A turn is running: switching sessions would lose it. */
   busy: boolean
@@ -24,7 +27,7 @@ interface Props {
   onNew: () => void
 }
 
-export function SessionsMenu({ lib, busy, onNew }: Props) {
+export function SessionsMenu({ lib, busy, onNew, onExample }: Props) {
   const [open, setOpen] = useState(false)
   const [editing, setEditing] = useState<string | null>(null)
   const [note, setNote] = useState<string | null>(null)
@@ -132,6 +135,16 @@ export function SessionsMenu({ lib, busy, onNew }: Props) {
                 )
               })}
             </ul>
+
+            <div className="grid gap-1.5 border-t border-zinc-200 pt-3 dark:border-zinc-800">
+              <div className="text-xs font-semibold text-zinc-600 dark:text-zinc-400">Recorded examples, no API key needed</div>
+              <div className="flex flex-wrap gap-1.5">
+                {PRESETS.filter((p) => p.sample).map((p) => (
+                  <button key={p.id} className="btn-outline px-2.5 py-1.5 text-xs" disabled={busy} title={p.summary}
+                    onClick={() => { onExample(p); setOpen(false) }}>{p.level} · {p.name}</button>
+                ))}
+              </div>
+            </div>
 
             <div className="flex flex-wrap gap-2 border-t border-zinc-200 pt-3 dark:border-zinc-800">
               <button className="btn-outline px-2.5 py-1.5 text-xs" onClick={() => void downloadAll()} title="Every session in one JSON file. Your API key is never included.">Download all</button>

@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from 'react'
-import { sampleGraph } from '../../engine/setup/sample'
+import { DEFAULT_PRESET, presetGraph } from '../../engine/samples/presets'
 import { freeSpot, tidy } from '../../engine/setup/derive'
 import { DEFAULT_LIMITS, DEFAULT_MEMORY, HOST_KINDS, type GNode, type NodeKind } from '../../engine/setup/types'
 import { BUILTIN_TOOLS } from '../../engine/tools/registry'
@@ -11,7 +11,7 @@ function load(): GNode[] {
     const raw = JSON.parse(localStorage.getItem(KEY) ?? 'null') as GNode[] | null
     if (Array.isArray(raw) && raw.some((n) => n.kind === 'orch')) return withDefaults(raw)
   } catch { /* fall through to the sample */ }
-  return tidy(sampleGraph())
+  return tidy(presetGraph(DEFAULT_PRESET))
 }
 
 /** Older saved graphs lack the newer fields; fill them in so every node can be edited. */
@@ -67,6 +67,8 @@ function placeNear(host: GNode, kind: NodeKind, nodes: GNode[]) {
 export function useArchitecture() {
   const [nodes, setNodes] = useState<GNode[]>(load)
   const [selectedId, setSelectedId] = useState<string | null>(null)
+  /** Goes up each time the whole graph is replaced, so the canvas can fit the new one on screen. */
+  const [generation, setGeneration] = useState(0)
   useEffect(() => { localStorage.setItem(KEY, JSON.stringify(nodes)) }, [nodes])
 
   const update = useCallback((id: string, patch: Partial<GNode>) => setNodes((ns) => ns.map((n) => (n.id === id ? { ...n, ...patch } : n))), [])
@@ -104,8 +106,9 @@ export function useArchitecture() {
     setNodes,
     tidyUp: () => setNodes((ns) => tidy(ns)),
     /** Replaces the whole graph (opening a saved setup or session). */
-    replace: (ns: GNode[]) => { setNodes(withDefaults(ns)); setSelectedId(null) },
-    reset: () => { setNodes(tidy(sampleGraph())); setSelectedId(null) },
+    replace: (ns: GNode[]) => { setNodes(withDefaults(ns)); setSelectedId(null); setGeneration((g) => g + 1) },
+    reset: () => { setNodes(tidy(presetGraph(DEFAULT_PRESET))); setSelectedId(null); setGeneration((g) => g + 1) },
+    generation,
   }
 }
 

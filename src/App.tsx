@@ -9,7 +9,13 @@ import { useAppearance } from './features/settings/appearance'
 import { SettingsPanel, type SettingsSection } from './features/settings/SettingsPanel'
 import { PRESETS } from './engine/providers'
 import { TurnRail } from './features/turns/TurnRail'
+import { ArchitecturesMenu } from './features/architecture/ArchitecturesMenu'
+import { useSavedArchitectures } from './features/architecture/useSavedArchitectures'
+import { LessonNotes } from './features/sessions/LessonNotes'
 import { SessionsMenu } from './features/sessions/SessionsMenu'
+import { PRESETS as ARCH_PRESETS, type Preset } from './engine/samples/presets'
+import { replaySample } from './engine/samples/replay'
+import { tidy } from './engine/setup/derive'
 import { useLibrary } from './features/sessions/useLibrary'
 import { ResizeHandle } from './shared/ResizeHandle'
 import { usePanelWidth } from './shared/usePanelWidth'
@@ -38,6 +44,17 @@ export default function App() {
   const { scheduleSave } = lib
   useEffect(() => { scheduleSave() }, [arch.nodes, session.turns, scheduleSave])
   const newSession = () => { void lib.create(arch.nodes) }
+  const saved = useSavedArchitectures()
+  const openExample = async (p: Preset) => {
+    if (!p.sample) return
+    try {
+      const setup = tidy(p.graph())
+      const { turns, history } = await replaySample(setup, p.sample)
+      await lib.addSession({ name: `Example · ${p.level} · ${p.name}`, setup, turns, history, presetId: p.id, example: true })
+      setTab('chat')
+    } catch (e) { alert(`The example could not be opened: ${(e as Error).message}`) }
+  }
+  const preset = ARCH_PRESETS.find((p) => p.id === lib.activeMeta?.presetId) ?? null
   const inspectorW = usePanelWidth('ace-w-inspector', 520, 320, 1000)
   const railW = usePanelWidth('ace-w-rail', 176, 130, 420)
 
@@ -67,7 +84,7 @@ export default function App() {
           <p className="hidden text-sm text-zinc-500 xl:block">See exactly what is sent to the model, API call by API call.</p>
         </div>
         <div className="flex shrink-0 items-center gap-2 md:order-last">
-          <SessionsMenu lib={lib} busy={session.busy} onNew={newSession} />
+          <SessionsMenu lib={lib} busy={session.busy} onNew={newSession} onExample={(p) => void openExample(p)} />
           <button type="button" onClick={() => openSettings('connection')}
             title={ready ? 'Connection settings' : 'Add an API key to start'}
             className={`flex max-w-40 items-center gap-2 rounded-full border px-3 py-2.5 sm:py-1.5 text-sm font-medium sm:max-w-64 ${ready
@@ -94,8 +111,11 @@ export default function App() {
       <div hidden={tab !== 'chat'} className={`min-h-0 flex-1 gap-3 md:gap-4 ${wide ? 'flex' : 'flex flex-col'}`}>
         {!wide && <TurnRail turns={session.turns} selected={current?.id ?? null} inspectorOpen={open}
           onSelect={select} onReset={newSession} />}
+        <div className="flex min-h-0 min-w-0 flex-1 flex-col gap-3">
+        {preset && <LessonNotes key={lib.activeId} preset={preset} example={!!lib.activeMeta?.example} onArchitecture={() => setTab('arch')} />}
         <ChatPanel turns={session.turns} busy={session.busy} pending={session.pending} onStop={session.stop} selected={open ? current?.id ?? null : null} ready={ready}
           onSend={session.send} onSelect={select} />
+        </div>
         {open && current && (wide
           ? (
             <>
@@ -120,7 +140,9 @@ export default function App() {
           </>
         )}
       </div>
-      {tab === 'arch' && <div className="min-h-0 flex-1"><ArchitectureTab arch={arch} turn={open ? current : null} onClearTurn={() => setOpen(false)} conn={conn.s} /></div>}
+      {tab === 'arch' && <div className="min-h-0 flex-1"><ArchitectureTab arch={arch} turn={open ? current : null} onClearTurn={() => setOpen(false)} conn={conn.s}
+        library={<ArchitecturesMenu saved={saved} current={arch.nodes} busy={session.busy}
+          onUse={(setup, name, presetId) => { void lib.useArchitecture(setup, { name, presetId }) }} onExample={(p) => void openExample(p)} />} /></div>}
       <SettingsPanel open={settingsOpen} section={section} onSection={setSection} onClose={() => setSettingsOpen(false)} conn={conn} look={look} />
     </div>
   )

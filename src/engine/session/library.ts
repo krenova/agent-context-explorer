@@ -16,6 +16,10 @@ export interface StoredSession {
   turns: Turn[]
   history: Message[]
   connection?: SavedConnection
+  /** Set when the session was opened from a built-in architecture; its lesson notes are shown with it. */
+  presetId?: string
+  /** A recorded example (no API key was used). */
+  example?: boolean
 }
 
 /** What the session list needs, without the (large) turns. */
@@ -27,6 +31,8 @@ export interface SessionMeta {
   turnCount: number
   /** The first user message, shortened. */
   preview: string
+  presetId?: string
+  example?: boolean
 }
 
 export interface Backend {
@@ -43,6 +49,7 @@ export function metaOf(s: StoredSession): SessionMeta {
   return {
     id: s.id, name: s.name, createdAt: s.createdAt, updatedAt: s.updatedAt, turnCount: s.turns.length,
     preview: first.length > 60 ? `${first.slice(0, 57)}…` : first,
+    ...(s.presetId ? { presetId: s.presetId } : {}), ...(s.example ? { example: true } : {}),
   }
 }
 
