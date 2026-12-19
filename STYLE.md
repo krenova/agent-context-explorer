@@ -76,7 +76,8 @@ stays grey.
 ## 6. Pictures and icons
 
 - Line icons, 2 px stroke, round caps, in grey (`#52525B` in pictures, `currentColor` in the app).
-- The app icon (`public/favicon.svg`, `src/shared/Logo.tsx`): three white bars on the accent tile.
+- The app icon (`public/favicon.svg`, `src/shared/Logo.tsx`): three white bars on a brushed graphite tile
+  (zinc-600 to zinc-900), with one accent dot after the short bar. In the app the dot follows the accent setting.
 - Illustrations: grey line art on white. Only the LLM is in the accent colour. Parts carry their part colour as
   a small dot. See `public/agent-computer.svg`.
 
