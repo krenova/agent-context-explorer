@@ -404,6 +404,14 @@ tab loses nothing.
   and the lesson notes sit above the chat. Examples open from the Architectures menu or the session list.
   The scripted replies can later be swapped for real recordings.
 
+### Front page (built)
+
+`src/features/home/Home.tsx`, from mock-up A. Shown on the first visit (localStorage `ace-seen-home`), and again from the
+**Guide** button or by clicking the title. Sections: a hero with "Try an example, no key needed" (Level 2), an
+interactive "Anatomy of one API call" (system, tools, history, knowledge, your message, response), the architecture
+ladder (opens each example, or uses the MCP architecture), and "Get started in 4 steps" with an Open Settings button.
+Settings no longer open over it; they open when the student leaves it with no key.
+
 ### Responsive layout (built)
 
 The app works on phones, tablets, laptops and desktops (breakpoints: phone under 768 px, tablet under

@@ -17,18 +17,22 @@ import { PRESETS as ARCH_PRESETS, type Preset } from './engine/samples/presets'
 import { replaySample } from './engine/samples/replay'
 import { tidy } from './engine/setup/derive'
 import { useLibrary } from './features/sessions/useLibrary'
+import { Home } from './features/home/Home'
 import { ResizeHandle } from './shared/ResizeHandle'
 import { usePanelWidth } from './shared/usePanelWidth'
 import { useBreakpoint } from './shared/useBreakpoint'
 
 type Tab = 'chat' | 'arch'
+const SEEN_HOME = 'ace-seen-home'
 
 export default function App() {
   const [tab, setTab] = useState<Tab>('chat')
   const conn = useConnection()
   const look = useAppearance()
-  // Settings open by themselves on the first visit, when there is no key yet.
-  const [settingsOpen, setSettingsOpen] = useState(() => !conn.s.apiKey)
+  // The front page shows on the first visit, and again from the title or the Guide button.
+  const [home, setHome] = useState(() => { try { return !localStorage.getItem(SEEN_HOME) } catch { return false } })
+  // Settings open by themselves when the app opens with no key yet (not over the front page).
+  const [settingsOpen, setSettingsOpen] = useState(() => !conn.s.apiKey && !home)
   const [section, setSection] = useState<SettingsSection>('connection')
   const openSettings = (s: SettingsSection) => { setSection(s); setSettingsOpen(true) }
   const arch = useArchitecture()
@@ -54,6 +58,12 @@ export default function App() {
       setTab('chat')
     } catch (e) { alert(`The example could not be opened: ${(e as Error).message}`) }
   }
+  const leaveHome = () => {
+    setHome(false)
+    try { localStorage.setItem(SEEN_HOME, '1') } catch { /* private mode: show it again next time */ }
+    window.scrollTo(0, 0)
+  }
+  const goHome = () => { setOpen(false); setSettingsOpen(false); setHome(true); window.scrollTo(0, 0) }
   const preset = ARCH_PRESETS.find((p) => p.id === lib.activeMeta?.presetId) ?? null
   const inspectorW = usePanelWidth('ace-w-inspector', 520, 320, 1000)
   const railW = usePanelWidth('ace-w-rail', 176, 130, 420)
@@ -76,14 +86,31 @@ export default function App() {
     else { setSelected(id); setOpen(true) }
   }
 
+  if (home) return (
+    <Home
+      onOpenApp={() => { leaveHome(); if (!conn.s.apiKey) openSettings('connection') }}
+      onExample={(p) => { leaveHome(); void openExample(p) }}
+      onUse={(p) => { leaveHome(); void lib.useArchitecture(tidy(p.graph()), { name: p.name, presetId: p.id }); setTab('arch') }}
+      onSettings={() => { leaveHome(); openSettings('connection') }}
+    />
+  )
+
   return (
     <div className="mx-auto flex h-dvh max-w-[110rem] flex-col gap-3 px-3 py-3 sm:px-4 md:gap-4 md:px-6 md:py-6">
       <header className="flex flex-wrap items-center gap-x-3 gap-y-2 md:flex-nowrap">
         <div className="min-w-0 flex-1">
-          <h1 className="truncate font-display text-lg font-bold sm:text-2xl">Agent context explorer</h1>
+          <h1 className="truncate font-display text-lg font-bold sm:text-2xl">
+            <button type="button" onClick={goHome} title="Back to the front page" className="max-w-full truncate rounded-md text-left hover:text-indigo-700 dark:hover:text-indigo-300">Agent context explorer</button>
+          </h1>
           <p className="hidden text-sm text-zinc-500 xl:block">See exactly what is sent to the model, API call by API call.</p>
         </div>
         <div className="flex shrink-0 items-center gap-2 md:order-last">
+          <button type="button" className="btn-outline flex items-center gap-1.5 px-2.5" onClick={goHome} title="Front page and guide" aria-label="Guide">
+            <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
+              <circle cx="12" cy="12" r="10" /><path d="M9.1 9a3 3 0 0 1 5.8 1c0 2-3 3-3 3" /><path d="M12 17h.01" />
+            </svg>
+            <span className="hidden lg:inline">Guide</span>
+          </button>
           <SessionsMenu lib={lib} busy={session.busy} onNew={newSession} onExample={(p) => void openExample(p)} />
           <button type="button" onClick={() => openSettings('connection')}
             title={ready ? 'Connection settings' : 'Add an API key to start'}
