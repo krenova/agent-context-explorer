@@ -1,6 +1,10 @@
 import { useState } from 'react'
 import { buildComponents, rawViews, summarize } from '../../engine/inspection/components'
 import type { Turn } from '../../engine/tracing/model'
+import { PartDot, type PartId } from '../../shared/parts'
+
+// Which part colour each kind of component gets (a small dot, see STYLE.md).
+const KIND_PART: Record<string, PartId> = { system: 'system', tools: 'tools', memory: 'memory', history: 'memory', user: 'user', knowledge: 'knowledge', tool: 'tools', response: 'response' }
 
 const KIND_STYLE: Record<string, string> = {
   system: 'bg-zinc-100 text-zinc-700 dark:bg-zinc-800 dark:text-zinc-300',
@@ -20,6 +24,7 @@ function Row({ title, field, tokens, isNew, kind, open, onClick }: {
       className={`flex w-full items-center gap-2 rounded-lg border px-3 py-2 text-left text-sm ${
         open ? 'border-indigo-500 bg-indigo-50 dark:bg-indigo-950/40' : 'border-zinc-200 hover:bg-zinc-50 dark:border-zinc-800 dark:hover:bg-zinc-800'}`}>
       <span className="text-zinc-400">{open ? '▾' : '▸'}</span>
+      {kind && KIND_PART[kind] && <PartDot part={KIND_PART[kind]} />}
       <span className="flex-1 font-medium">{title}</span>
       {field && <span className={`rounded px-1.5 py-0.5 font-mono text-[10px] ${KIND_STYLE[kind ?? 'tool']}`}>{field}</span>}
       {tokens != null && <span className="text-[11px] text-zinc-500">≈{tokens.toLocaleString()} tok</span>}

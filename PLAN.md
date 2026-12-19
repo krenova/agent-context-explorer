@@ -412,6 +412,12 @@ interactive "Anatomy of one API call" (system, tools, history, knowledge, your m
 ladder (opens each example, or uses the MCP architecture), and "Get started in 4 steps" with an Open Settings button.
 Settings no longer open over it; they open when the student leaves it with no key.
 
+### Colour theme (built)
+
+Rules in `STYLE.md`, tokens in `src/index.css` (`--color-part-*`), helpers in `src/shared/parts.tsx`. Greys plus one
+accent; part colours appear only as dots or thin edges on the landing page, the inspector rows and the canvas
+nodes. The landing page shows the "agent is like a computer" picture (`public/agent-computer.svg`).
+
 ### Responsive layout (built)
 
 The app works on phones, tablets, laptops and desktops (breakpoints: phone under 768 px, tablet under

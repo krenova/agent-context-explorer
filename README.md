@@ -22,6 +22,10 @@ npm run build      # production build in dist/
 3. Every push to `main` runs `.github/workflows/deploy.yml`. The site appears at
    `https://<username>.github.io/<repository-name>/`.
 
+## Style
+
+Colours, type and icons follow `STYLE.md`: greys, one accent, and part colours shown only as small dots.
+
 ## Status
 
 Built: OpenAI and Anthropic formats (MiniMax and OpenRouter presets); an editable Architecture canvas

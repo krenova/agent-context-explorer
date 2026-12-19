@@ -1,8 +1,22 @@
 @import "tailwindcss";
 
+/* Design tokens. See STYLE.md for the rules.
+   The app is grey (Tailwind "zinc") plus one accent (Tailwind "indigo", swapped by the accent setting below).
+   Part colours mark the parts of an agent and of an API call. Use them only as small dots or thin edges,
+   never as fills or text colours. Red and amber are for errors and warnings, green for "ready" or "passed". */
 @theme {
   --font-sans: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
   --font-display: "Outfit", system-ui, sans-serif;
+
+  --color-part-system: #94a3b8;    /* system instructions */
+  --color-part-tools: #fb923c;     /* tools, tool calls and results */
+  --color-part-skills: #38bdf8;    /* skills */
+  --color-part-memory: #34d399;    /* memory, conversation history */
+  --color-part-knowledge: #facc15; /* knowledge bases, passages */
+  --color-part-agents: #a78bfa;    /* sub-agents */
+  --color-part-hooks: #fb7185;     /* hooks */
+  --color-part-mcp: #2dd4bf;       /* MCP servers */
+  --color-part-user: #52525b;      /* your message */
 }
 
 @custom-variant dark (&:where(.dark, .dark *));

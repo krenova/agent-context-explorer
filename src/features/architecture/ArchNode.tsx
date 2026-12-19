@@ -1,5 +1,6 @@
 import { Handle, Position, type Node, type NodeProps } from '@xyflow/react'
 import type { GNode } from '../../engine/setup/types'
+import { PartDot, type PartId } from '../../shared/parts'
 
 export interface ArchNodeData extends Record<string, unknown> {
   node: GNode
@@ -33,6 +34,8 @@ function badges(n: GNode): string {
   return out.join(' · ')
 }
 
+const KIND_PART: Partial<Record<GNode['kind'], PartId>> = { agent: 'agents', skill: 'skills', tool: 'tools', mcp: 'mcp', kb: 'knowledge', hook: 'hooks' }
+
 const SIDES = [[Position.Top, 't'], [Position.Bottom, 'b'], [Position.Left, 'l'], [Position.Right, 'r']] as const
 
 export function ArchNode({ data, selected }: NodeProps<ArchFlowNode>) {
@@ -47,7 +50,9 @@ export function ArchNode({ data, selected }: NodeProps<ArchFlowNode>) {
     >
       {SIDES.map(([pos, id]) => <Handle key={id} id={id} type="source" position={pos} isConnectable={false} className="!h-1.5 !w-1.5 !border-0 !bg-transparent" />)}
       <div className="flex items-center justify-between gap-2">
-        <span className={`text-[10px] font-bold uppercase tracking-[.1em] ${big ? 'text-zinc-400 dark:text-zinc-500' : 'text-zinc-500'}`}>{KIND_LABEL[n.kind]}</span>
+        <span className={`flex items-center gap-1.5 text-[10px] font-bold uppercase tracking-[.1em] ${big ? 'text-zinc-400 dark:text-zinc-500' : 'text-zinc-500'}`}>
+          {KIND_PART[n.kind] && <PartDot part={KIND_PART[n.kind]!} className="h-1.5 w-1.5" />}{KIND_LABEL[n.kind]}
+        </span>
         {used && <span className="h-2 w-2 rounded-full bg-indigo-500" title="Used in the selected turn" />}
       </div>
       <div className="truncate text-sm font-semibold">{n.title}</div>
