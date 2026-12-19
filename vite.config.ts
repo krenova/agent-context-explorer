@@ -4,7 +4,7 @@ import { defineConfig, type Plugin } from 'vite'
 
 // Content security policy for the published site. The page may run only its own scripts, and
 // may only make network calls to https sites (model providers, MCP servers) or a local server
-// (Ollama, LM Studio). It is added at build time only, because the dev server needs inline scripts.
+// (Ollama, LM Studio). Code hooks run in a sandboxed frame (public/hook-sandbox.html) with its own stricter policy. It is added at build time only, because the dev server needs inline scripts.
 const CSP = [
   "default-src 'self'",
   "script-src 'self'",
@@ -12,6 +12,7 @@ const CSP = [
   "font-src 'self' data: https://fonts.gstatic.com",
   "img-src 'self' data:",
   "connect-src 'self' https: http://localhost:* http://127.0.0.1:*",
+  "frame-src 'self'",
   "object-src 'none'",
   "base-uri 'self'",
   "form-action 'none'",

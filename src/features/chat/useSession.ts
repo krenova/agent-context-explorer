@@ -6,6 +6,7 @@ import { specFromGraph } from '../../engine/setup/derive'
 import type { GNode } from '../../engine/setup/types'
 import { applyLive, emptyLive, type LiveEvent, type LiveState } from '../../engine/tracing/live'
 import type { Turn } from '../../engine/tracing/model'
+import { runInSandbox } from '../hooks/sandbox'
 import { toModelSettings, type ConnectionSettings } from '../connections/useConnection'
 
 /** The turn being worked on: the user's message and the live steps, until the turn is finished. */
@@ -59,7 +60,7 @@ export function useSession(settings: ConnectionSettings, graph: GNode[]) {
       const historyLen = prep.messages.length
       const r = await runAgent(spec, {
         conn, model, settings: modelSettings, signal: abort.current.signal,
-        mcpPool: mcpPool.current, taskMemory: taskMemory.current, onCall: (c) => calls.push(c), warnings, onEvent,
+        mcpPool: mcpPool.current, taskMemory: taskMemory.current, onCall: (c) => calls.push(c), warnings, onEvent, runHookCode: runInSandbox,
       }, { history: prep.messages, userText: text, memoryNote: prep.note })
       // A failed turn is shown, but not added to the history the model sees.
       if (r.stoppedBy !== 'error') history.current = [...history.current, ...r.messages.slice(historyLen)]

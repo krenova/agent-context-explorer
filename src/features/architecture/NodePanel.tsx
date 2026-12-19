@@ -2,18 +2,11 @@ import { DEFAULT_LIMITS, DEFAULT_RETRIES, DEFAULT_MEMORY, HOST_KINDS, LEAF_KINDS
 import { BUILTIN_TOOLS } from '../../engine/tools/registry'
 import { OpenFile } from '../../shared/OpenFile'
 import { TOOL_LABELS, type Architecture } from './useArchitecture'
+import { Field } from './Field'
+import { HookFields } from './HookFields'
+import type { ConnectionSettings } from '../connections/useConnection'
 
 const KIND_LABEL: Record<string, string> = { user: 'User', orch: 'Orchestrator', agent: 'Sub-agent', skill: 'Skill', tool: 'Tool', mcp: 'MCP server', kb: 'Knowledge base', hook: 'Hook' }
-
-function Field({ label, children, hint }: { label: string; children: React.ReactNode; hint?: string }) {
-  return (
-    <label className="grid gap-1 text-sm">
-      <span className="label">{label}</span>
-      {children}
-      {hint && <span className="text-xs text-zinc-500">{hint}</span>}
-    </label>
-  )
-}
 
 function Num({ value, min = 0, onChange }: { value: number; min?: number; onChange: (n: number) => void }) {
   return <input className="field" type="number" min={min} value={value} onChange={(e) => onChange(Math.max(min, parseInt(e.target.value, 10) || 0))} />
@@ -89,7 +82,7 @@ function Docs({ node, set }: { node: GNode; set: (p: Partial<GNode>) => void }) 
   )
 }
 
-export function NodePanel({ arch, node }: { arch: Architecture; node: GNode }) {
+export function NodePanel({ arch, node, conn }: { arch: Architecture; node: GNode; conn?: ConnectionSettings }) {
   const { update, remove, nodes } = arch
   const set = (patch: Partial<GNode>) => update(node.id, patch)
   const hosts = nodes.filter((n) => HOST_KINDS.includes(n.kind) && n.id !== node.id)
@@ -183,30 +176,7 @@ export function NodePanel({ arch, node }: { arch: Architecture; node: GNode }) {
         </>
       )}
 
-      {node.kind === 'hook' && (
-        <>
-          <p className="text-sm text-zinc-500">A hook is a second model call that answers one yes/no question. It does not use tools of its own.</p>
-          <Field label="When it runs">
-            <select className="field" value={node.hookEvent ?? 'output'} onChange={(e) => set({ hookEvent: e.target.value as 'output' | 'tool_call' })}>
-              <option value="output">On the agent's final answer (validator)</option>
-              <option value="tool_call">Before each tool call (guard)</option>
-            </select>
-          </Field>
-          <Field label="Question the judge answers" hint="Phrase it so that YES means it is fine.">
-            <textarea className="field min-h-20" value={node.question ?? ''} onChange={(e) => set({ question: e.target.value })} />
-          </Field>
-          <Field label="If it fails" hint="Retry sends the reason back to the agent (up to 2 times). Block replaces the answer. Warn only records it.">
-            <select className="field" value={node.onFail ?? 'retry'} onChange={(e) => set({ onFail: e.target.value as 'retry' | 'block' | 'warn' })}>
-              <option value="retry">Retry with the reason</option>
-              <option value="block">Block</option>
-              <option value="warn">Warn only</option>
-            </select>
-          </Field>
-          <Field label="Judge model" hint="Leave empty to use the same model as the agent.">
-            <input className="field font-mono" value={node.judgeModel ?? ''} onChange={(e) => set({ judgeModel: e.target.value })} />
-          </Field>
-        </>
-      )}
+      {node.kind === 'hook' && <HookFields node={node} set={set} conn={conn} />}
 
       {LEAF_KINDS.includes(node.kind) && (
         <Field label="Belongs to" hint="Or drag the node onto another agent on the canvas.">

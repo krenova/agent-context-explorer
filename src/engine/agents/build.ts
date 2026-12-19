@@ -3,10 +3,11 @@
 import { runLoop, type LoopResult, type LoopTool, type ToolContext } from '../loop'
 import type { CallMeta, CallRecord, Connection, Message, ModelSettings } from '../providers'
 import { McpClient } from '../mcp/client'
-import type { AgentSpec, HookSpec, KbSpec, McpSpec, SkillSpec } from '../setup/types'
+import type { AgentSpec, HookEvent, HookSpec, KbSpec, McpSpec, SkillSpec } from '../setup/types'
 import { BUILTIN_TOOLS } from '../tools/registry'
 import type { LiveEvent } from '../tracing/live'
 import { judge } from './hooks'
+import { evalRule, readCodeResult, toolCallText, type HookInput, type HookOutcome } from './rules'
 import { formatPassages, search } from './knowledge'
 
 export interface McpEntry { client: McpClient; tools: { name: string; description?: string; inputSchema: Record<string, unknown> }[] }
@@ -30,6 +31,8 @@ export interface RunContext {
   warnings: string[]
   /** Live progress for the UI (and streaming). */
   onEvent?: (e: LiveEvent) => void
+  /** Runs a code hook's JavaScript (in the app: a sealed sandbox). Without it, code hooks fail with an error. */
+  runHookCode?: (code: string, input: HookInput) => Promise<unknown>
   /** Replaces McpClient in tests. */
   mcpFactory?: (url: string) => McpClient
 }
@@ -118,29 +121,55 @@ function judgeMeta(spec: AgentSpec, hook: HookSpec, parentRunId: string): Omit<C
   }
 }
 
-/** Runs one hook's judge, records its API call, and says whether the content passed. */
-async function runHook(spec: AgentSpec, hook: HookSpec, content: string, parentRunId: string, ctx: RunContext) {
-  ctx.onEvent?.({ type: 'hook_start', runId: parentRunId, hookId: hook.id, name: hook.name, on: hook.event })
-  const v = await judge(hook, content, ctx)
-  ctx.onEvent?.({ type: 'hook_end', runId: parentRunId, hookId: hook.id, pass: v.pass, reason: v.reason, onFail: hook.onFail })
-  v.call.meta = { ...judgeMeta(spec, hook, parentRunId), historyLen: 0 }
-  ctx.onCall(v.call)
-  if (!v.pass && hook.onFail === 'warn') ctx.warnings.push(`Hook "${hook.name}" flagged ${spec.name}: ${v.reason}`)
-  return v
+/** Runs one hook of any type, reports it live, records an LLM judge's API call, and returns the outcome. */
+async function runHook(spec: AgentSpec, hook: HookSpec, input: HookInput, parentRunId: string, ctx: RunContext): Promise<HookOutcome> {
+  ctx.onEvent?.({ type: 'hook_start', runId: parentRunId, hookId: hook.id, name: hook.name, on: hook.event, hookType: hook.type })
+  let out: HookOutcome
+  if (hook.type === 'llm') {
+    const content = input.tool ? `Tool: ${input.tool}\nArguments: ${input.text}` : input.text
+    const v = await judge(hook, content, ctx)
+    v.call.meta = { ...judgeMeta(spec, hook, parentRunId), historyLen: 0 }
+    ctx.onCall(v.call)
+    out = { pass: v.pass, reason: v.reason }
+  } else if (hook.type === 'rule' && hook.rule) {
+    try { out = evalRule(hook.rule, input) } catch (e) { out = { pass: true, reason: `Rule could not run (${(e as Error).message}); not checked.` } }
+  } else {
+    try {
+      if (!ctx.runHookCode) throw new Error('code hooks cannot run here')
+      out = readCodeResult(await ctx.runHookCode(hook.code ?? '', input), hook.event)
+    } catch (e) {
+      const msg = (e as Error).message
+      out = hook.onError === 'fail' ? { pass: false, reason: `The code failed: ${msg}` } : { pass: true, reason: `The code failed (${msg}); not checked.` }
+      if (hook.onError !== 'fail') ctx.warnings.push(`Code hook "${hook.name}" on ${spec.name} failed: ${msg}`)
+    }
+  }
+  ctx.onEvent?.({ type: 'hook_end', runId: parentRunId, hookId: hook.id, pass: out.pass, reason: out.reason, onFail: hook.onFail, inject: out.inject, hookType: hook.type })
+  if (!out.pass && hook.onFail === 'warn') ctx.warnings.push(`Hook "${hook.name}" flagged ${spec.name}: ${out.reason}`)
+  return out
 }
 
-/** Puts the agent's tool-call hooks in front of its tools: the judge sees the call first and can stop it. */
+const hooksAt = (spec: AgentSpec, event: HookEvent) => spec.hooks.filter((h) => h.event === event)
+
+/** Puts the agent's tool hooks around its tools: guards see the call first and can stop it; result hooks see what came back. */
 function guardTools(spec: AgentSpec, tools: LoopTool[], ctx: RunContext): LoopTool[] {
-  const hooks = spec.hooks.filter((h) => h.event === 'tool_call' && h.question.trim())
-  if (!hooks.length) return tools
+  const before = hooksAt(spec, 'tool_call')
+  const after = hooksAt(spec, 'tool_result')
+  if (!before.length && !after.length) return tools
   return tools.map((t) => (t.name === 'load_skill' ? t : {
     ...t,
     async run(args: Record<string, unknown>, tctx?: ToolContext) {
-      for (const h of hooks) {
-        const v = await runHook(spec, h, `Tool: ${t.name}\nArguments: ${JSON.stringify(args)}`, tctx?.runId ?? '', ctx)
+      const runId = tctx?.runId ?? ''
+      for (const h of before) {
+        const v = await runHook(spec, h, { event: 'tool_call', agent: spec.name, tool: t.name, args, text: toolCallText(args) }, runId, ctx)
         if (!v.pass && h.onFail !== 'warn') throw new Error(`Blocked by hook "${h.name}": ${v.reason}`)
       }
-      return t.run(args, tctx)
+      let result = await t.run(args, tctx)
+      for (const h of after) {
+        const v = await runHook(spec, h, { event: 'tool_result', agent: spec.name, tool: t.name, args, text: result }, runId, ctx)
+        if (!v.pass && h.onFail !== 'warn') throw new Error(`The result was withheld by hook "${h.name}": ${v.reason}`)
+        if (v.inject) result = `${result}\n\n${v.inject}`
+      }
+      return result
     },
   }))
 }
@@ -201,13 +230,22 @@ export async function runAgent(
     system: systemFor(spec), tools, onCall: ctx.onCall, onEvent: ctx.onEvent,
     limits: { maxApiCalls: spec.limits.maxApiCalls || 8, maxToolCalls: spec.limits.maxToolCalls, maxTokens: spec.limits.maxTokens },
   }
+  // Hooks that run when the message arrives: they can stop it, or add text to it.
+  for (const h of hooksAt(spec, 'turn_start')) {
+    const v = await runHook(spec, h, { event: 'turn_start', agent: spec.name, text: opts.userText }, runId, ctx)
+    if (!v.pass && h.onFail !== 'warn') {
+      ctx.warnings.push(`Hook "${h.name}" stopped the message to ${spec.name}: ${v.reason}`)
+      return { messages: opts.history, calls: [], output: `Blocked by hook "${h.name}": ${v.reason}`, stoppedBy: 'done' }
+    }
+    if (v.inject) userExtras.push(v.inject)
+  }
   let result = await runLoop({ ...base, history: opts.history, userText: opts.userText, userExtras, meta })
 
-  const hooks = spec.hooks.filter((h) => h.event === 'output' && h.question.trim())
+  const hooks = hooksAt(spec, 'output')
   for (let attempt = 0; hooks.length && result.stoppedBy === 'done'; attempt++) {
     let failed: { hook: HookSpec; reason: string } | null = null
     for (const h of hooks) {
-      const v = await runHook(spec, h, result.output, runId, ctx)
+      const v = await runHook(spec, h, { event: 'output', agent: spec.name, text: result.output }, runId, ctx)
       if (!v.pass && h.onFail !== 'warn') { failed = { hook: h, reason: v.reason }; break }
     }
     if (!failed) break

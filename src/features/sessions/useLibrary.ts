@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
+import { quarantineCode } from '../../engine/agents/rules'
 import type { Message } from '../../engine/providers'
 import { buildLibrary, buildSession, parseSessions } from '../../engine/session/io'
 import {
@@ -284,12 +285,19 @@ export function useLibrary(opts: Options) {
     importText: busyGuard(async (text: string) => {
       const files = parseSessions(text)
       await flush()
-      const added = files.map((f) => fromFile(f))
+      // Code hooks from a file arrive switched off, so nobody runs code they have not read.
+      let codeHooks = 0
+      const added = files.map((f) => {
+        const s = fromFile(f)
+        const q = quarantineCode(s.setup)
+        codeHooks += q.count
+        return { ...s, setup: q.nodes }
+      })
       for (const s of added) await backend.current.put(clean(s, o.current.secrets))
       if (added.length === 1) await show(added[0], (await tryLock(added[0].id)) ?? (() => {}))
       else await refresh()
       announce()
-      return added.length
+      return { sessions: added.length, codeHooks }
     }),
 
     refresh: () => run(refresh),

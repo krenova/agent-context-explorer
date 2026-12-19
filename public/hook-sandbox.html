@@ -1,0 +1,45 @@
+<!doctype html>
+<html>
+<head>
+<meta charset="utf-8" />
+<!--
+  The sealed box that runs code hooks. The app loads it in an iframe with sandbox="allow-scripts",
+  so it has no access to the app, its storage or the API key. This policy also forbids any network
+  access. Each run gets a fresh worker that is stopped after the time limit.
+-->
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline' 'unsafe-eval' blob:; worker-src blob:; connect-src 'none'" />
+</head>
+<body>
+<script>
+  const WORKER = `
+    self.onmessage = (e) => {
+      const { code, input } = e.data
+      let fn
+      try { fn = new Function('input', '"use strict";\\n' + code) } catch (err) { postMessage({ error: 'syntax error: ' + err.message }); return }
+      Promise.resolve().then(() => fn(input)).then(
+        (value) => {
+          try { postMessage({ value: value === undefined ? undefined : JSON.parse(JSON.stringify(value)) }) }
+          catch { postMessage({ error: 'the code returned something that is not plain data' }) }
+        },
+        (err) => postMessage({ error: (err && err.message) || String(err) }),
+      )
+    }
+  `
+  const workerUrl = URL.createObjectURL(new Blob([WORKER], { type: 'text/javascript' }))
+
+  window.addEventListener('message', (e) => {
+    if (e.source !== window.parent) return
+    const { id, code, input, timeoutMs } = e.data || {}
+    if (typeof id !== 'string' || typeof code !== 'string') return
+    const reply = (msg) => window.parent.postMessage({ id, ...msg }, '*')
+    let worker
+    try { worker = new Worker(workerUrl) } catch (err) { reply({ error: 'the sandbox could not start (' + err.message + ')' }); return }
+    const timer = setTimeout(() => { worker.terminate(); reply({ error: 'took longer than ' + timeoutMs + ' ms and was stopped' }) }, timeoutMs || 1000)
+    worker.onmessage = (m) => { clearTimeout(timer); worker.terminate(); reply(m.data) }
+    worker.onerror = (err) => { clearTimeout(timer); worker.terminate(); reply({ error: err.message || 'error' }); err.preventDefault() }
+    worker.postMessage({ code, input })
+  })
+  window.parent.postMessage({ ready: true }, '*')
+</script>
+</body>
+</html>

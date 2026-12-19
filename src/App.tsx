@@ -120,7 +120,7 @@ export default function App() {
           </>
         )}
       </div>
-      {tab === 'arch' && <div className="min-h-0 flex-1"><ArchitectureTab arch={arch} turn={open ? current : null} onClearTurn={() => setOpen(false)} /></div>}
+      {tab === 'arch' && <div className="min-h-0 flex-1"><ArchitectureTab arch={arch} turn={open ? current : null} onClearTurn={() => setOpen(false)} conn={conn.s} /></div>}
       <SettingsPanel open={settingsOpen} section={section} onSection={setSection} onClose={() => setSettingsOpen(false)} conn={conn} look={look} />
     </div>
   )

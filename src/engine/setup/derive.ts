@@ -1,5 +1,6 @@
 import { BUILTIN_TOOLS } from '../tools/registry'
-import { DEFAULT_LIMITS, DEFAULT_MEMORY, DEFAULT_RETRIES, FORMAT_HINT, HOST_KINDS, type AgentSpec, type GNode } from './types'
+import { hookProblem, hookReady } from '../agents/rules'
+import { DEFAULT_LIMITS, DEFAULT_MEMORY, DEFAULT_RETRIES, DEFAULT_RULE, FORMAT_HINT, HOST_KINDS, type AgentSpec, type GNode, type HookSpec } from './types'
 
 export const slug = (s: string) => s.toLowerCase().replace(/[^a-z0-9]+/g, '_').replace(/^_+|_+$/g, '') || 'agent'
 
@@ -34,9 +35,10 @@ export function specFromGraph(nodes: GNode[]): AgentSpec | null {
         allow: (k.allow ?? '').split(',').map((s) => s.trim()).filter(Boolean),
       })),
       kbs: kids.filter((k) => k.kind === 'kb').map((k) => ({ id: k.id, name: slug(k.title), mode: k.kbMode ?? 'tool', docs: k.docs ?? [], topK: k.topK ?? 3 })),
-      hooks: kids.filter((k) => k.kind === 'hook').map((k) => ({
-        id: k.id, name: k.title, event: k.hookEvent ?? 'output', question: k.question ?? '', onFail: k.onFail ?? 'retry', model: k.judgeModel ?? '',
-      })),
+      hooks: kids.filter((k) => k.kind === 'hook' && !k.disabled).map((k): HookSpec => ({
+        id: k.id, name: k.title, type: k.hookType ?? 'llm', event: k.hookEvent ?? 'output', question: k.question ?? '', onFail: k.onFail ?? 'retry', model: k.judgeModel ?? '',
+        rule: k.rule ? { ...DEFAULT_RULE, ...k.rule } : undefined, code: k.code, onError: k.onError ?? 'pass',
+      })).filter(hookReady),
       subagents: kids.filter((k) => k.kind === 'agent').map(build),
     }
   }
@@ -54,7 +56,7 @@ export function validate(nodes: GNode[]): string[] {
     if (n.kind === 'mcp' && !(n.url ?? '').startsWith('http')) out.push(`${n.title} has no server URL.`)
     if (n.kind === 'tool' && (!n.builtin || !BUILTIN_TOOLS[n.builtin])) out.push(`${n.title} is not a known built-in tool.`)
     if (n.kind === 'kb' && !(n.docs ?? []).length) out.push(`${n.title} has no documents yet.`)
-    if (n.kind === 'hook' && !(n.question ?? '').trim()) out.push(`${n.title} has no question for the judge.`)
+    if (n.kind === 'hook' && !n.disabled) { const p = hookProblem(n); if (p) out.push(`${n.title} ${p}`) }
     if (n.parent && !hosts.has(n.parent)) out.push(`${n.title} is attached to something that no longer exists.`)
     if (['skill', 'tool', 'mcp', 'agent', 'kb', 'hook'].includes(n.kind) && !n.parent) out.push(`${n.title} is not attached to an agent.`)
   }
@@ -85,14 +87,18 @@ export function edgesOf(nodes: GNode[]): GEdge[] {
     if (n.kind === 'mcp') e('mcp', 'call ⇄ result', 'both')
     if (n.kind === 'skill') e('skill', 'load ⇄ inject', 'both')
     if (n.kind === 'kb') n.kbMode === 'inject' ? e('kb', 'injects every turn', 'into-host') : e('kb', 'query ⇄ passages', 'both')
-    if (n.kind === 'hook') e('hook', n.hookEvent === 'tool_call' ? 'checks tool calls' : 'checks the answer', 'none')
+    if (n.kind === 'hook') e('hook', HOOK_EDGE[n.hookEvent ?? 'output'], 'none')
   }
   return out
 }
 
+const HOOK_EDGE: Record<string, string> = { turn_start: 'checks messages', tool_call: 'checks tool calls', tool_result: 'checks tool results', output: 'checks the answer' }
+
 /** Which nodes took part in a turn, for highlighting on the canvas. Works from the recorded API calls. */
-export function usedNodeIds(nodes: GNode[], calls: import('../providers').CallRecord[]): Set<string> {
+export function usedNodeIds(nodes: GNode[], calls: import('../providers').CallRecord[], hookSteps: string[] = []): Set<string> {
   const used = new Set<string>()
+  // Rule and code hooks make no API call; the turn's step list says which ones ran.
+  for (const id of hookSteps) { const h = id.split(':')[2]; if (h && nodes.some((n) => n.id === h)) used.add(h) }
   if (!calls.length) return used
   const user = nodes.find((n) => n.kind === 'user')
   if (user) used.add(user.id)

@@ -2,6 +2,9 @@
 // built from events the engine sends as they happen. Kept with the turn afterwards, like Claude's
 // or Gemini's "show thinking" panel.
 import type { CallMeta, StreamDelta } from '../providers'
+import type { HookEvent, HookType } from '../setup/types'
+
+const HOOK_ON: Record<HookEvent, string> = { turn_start: 'Checking the message', tool_call: 'Checking a tool call', tool_result: 'Checking a tool result', output: 'Checking the answer' }
 
 export type ToolKind = 'builtin' | 'mcp' | 'skill' | 'kb' | 'delegate'
 
@@ -11,8 +14,8 @@ export type LiveEvent =
   | { type: 'call_end'; callId: string; ok: boolean; toolCalls: number; error?: string }
   | { type: 'tool_start'; runId: string; toolCallId: string; name: string; label?: string; kind?: ToolKind; args: Record<string, unknown> }
   | { type: 'tool_end'; runId: string; toolCallId: string; ok: boolean; result: string }
-  | { type: 'hook_start'; runId: string; hookId: string; name: string; on: 'output' | 'tool_call' }
-  | { type: 'hook_end'; runId: string; hookId: string; pass: boolean; reason: string; onFail: string }
+  | { type: 'hook_start'; runId: string; hookId: string; name: string; on: HookEvent; hookType?: HookType }
+  | { type: 'hook_end'; runId: string; hookId: string; pass: boolean; reason: string; onFail: string; inject?: string; hookType?: HookType }
   | { type: 'memory'; agent: string; note: string }
 
 export type StepKind = 'thinking' | 'note' | 'tool' | 'delegate' | 'hook' | 'memory' | 'error'
@@ -128,7 +131,7 @@ export function applyLive(s: LiveState, e: LiveEvent, now = Date.now()): LiveSta
     case 'hook_start': {
       add({
         id: `hook:${e.runId}:${e.hookId}:${steps.length}`, kind: 'hook', agent: s.agentOf[e.runId] ?? '', depth: s.depthOf[e.runId] ?? 0,
-        title: `Checked by hook: ${e.name}`, detail: e.on === 'output' ? 'Checking the answer' : 'Checking a tool call',
+        title: `Checked by hook: ${e.name}`, detail: `${HOOK_ON[e.on]}${e.hookType && e.hookType !== 'llm' ? ` (${e.hookType === 'rule' ? 'rule' : 'code'}, no API call)` : ''}`,
       })
       return { ...s, steps }
     }
@@ -136,7 +139,9 @@ export function applyLive(s: LiveState, e: LiveEvent, now = Date.now()): LiveSta
       const i = lastIdx((x) => x.kind === 'hook' && x.id.startsWith(`hook:${e.runId}:${e.hookId}:`) && x.status === 'running')
       if (i >= 0) {
         const verdict = e.pass ? 'Passed' : `Failed (${e.onFail})`
-        steps[i] = { ...steps[i], detail: e.reason ? `${verdict}: ${e.reason}` : verdict, status: e.pass || e.onFail === 'warn' ? 'done' : 'error', endedAt: now }
+        const how = e.hookType && e.hookType !== 'llm' ? ` [${e.hookType === 'rule' ? 'rule' : 'code'}, no API call]` : ''
+        const added = e.inject ? ` Added: "${short(e.inject, 200)}"` : ''
+        steps[i] = { ...steps[i], detail: `${e.reason ? `${verdict}: ${e.reason}` : verdict}${added}${how}`, status: e.pass || e.onFail === 'warn' ? 'done' : 'error', endedAt: now }
       }
       // A rejected answer is rewritten, so the draft starts again.
       return { ...s, steps, draft: !e.pass && e.onFail === 'retry' && (s.depthOf[e.runId] ?? 0) === 0 ? '' : s.draft }

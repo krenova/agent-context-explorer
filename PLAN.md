@@ -44,7 +44,7 @@ Out of scope for now: accounts, a shared database, and running code that users t
 | Agent framework | Our own small loop (`src/engine/`) instead of Pydantic AI, which is Python-only. The loop is short and readable, so it doubles as teaching material. |
 | Tools | Pure TypeScript functions with JSON Schema arguments, such as the calculator. New ones are written in the repo (with an LLM's help when convenient). No database. |
 | MCP | Real remote servers over Streamable HTTP. They must allow browser access (CORS). Starters: Star Wars (`https://swapi.build/mcp`) and weather (`https://gateway.pipeworx.io/weather/mcp`). |
-| Hooks | LLM judge only. A hook asks a model a yes/no question about an output or a tool call. There are no code hooks, so an uploaded file never runs code. |
+| Hooks | Three types: an LLM judge (a yes/no question to a model), a rule picked from a menu, or the user's own JavaScript. Code runs only in a sealed sandbox, and code hooks from an opened file arrive switched off. |
 | Knowledge bases | The user uploads documents. Keyword search (BM25) runs in the browser, and the documents are saved in the session file. |
 | Keys | Kept for the tab only by default, with an opt-in "Remember on this device". Never written to session files or traces. |
 | Cost | Each user pays for their own calls. We recommend a project key with a spend limit. |
@@ -92,6 +92,8 @@ agent-context-explorer/
         knowledge.ts            BM25 index, inject mode and search_<name> tool mode
         memory.ts               history trimming: all, last_n, summarise, token_budget
         hooks.ts                LLM judge on output or on a tool call
+        rules.ts                rule and code hooks (deterministic), checks and examples
+        hookWriter.ts           "Write it for me": the model fills in a rule or writes code
       tracing/
         model.ts                Session, Turn, AgentRun, ApiCall, AppStep
         recorder.ts             collects records while a turn runs
@@ -220,6 +222,26 @@ proxy would be optional, not part of the app.
   `output` (it then acts as an output validator) or before a tool call (to approve it). `on_fail`
   is `retry` (the reason goes back to the model), `block` or `warn`. Each judge call is its own
   API call ("hook: judge").
+- **Deterministic hooks (built):** a hook's type is `llm`, `rule` or `code`. Rules and code make no
+  API call, so the same input always gives the same result. They can run at four moments:
+  `turn_start` (when the agent gets a message or task; can stop it, or add text to it), `tool_call`
+  (before a tool runs; can stop it), `tool_result` (after a tool returns; can withhold the result, or
+  add text to it) and `output` (on the final answer; retry, block or warn as for the judge).
+  - **Rules** (`engine/agents/rules.ts`): fail when the text contains or lacks some text, matches or
+    misses a regular expression, is longer than N characters, is not valid JSON, or the tool is one of
+    a list; or never fail and only add text.
+  - **Code:** the body of a function that receives `input` (event, agent, text, tool, args) and
+    returns nothing or true (pass), false / a reason / `{pass: false, reason}` (fail), or
+    `{inject: "..."}` (add text). It runs in `public/hook-sandbox.html`: an iframe with
+    `sandbox="allow-scripts"` (no access to the app, its storage or the key) whose own policy forbids
+    network access, in a fresh worker stopped after 1 second. "If the code throws": skip with a
+    warning (default) or count as failed. Code hooks in a session or setup file are switched off on
+    opening; the user reads the code and switches them on.
+  - **Write it for me:** one API call turns a plain description into a rule (checked against the
+    menu's options) or into code. The user sees the result and can try it in the **Test** box, which
+    runs the rule or the code (in the sandbox) on a sample.
+  - The step list shows each hook with its verdict, any added text, and "no API call"; the canvas
+    highlights rule and code hooks that ran.
 - **Model choice:** each agent and each hook can use its own connection and model. By default they
   use the global one.
 

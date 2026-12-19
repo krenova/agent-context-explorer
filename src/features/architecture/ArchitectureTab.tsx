@@ -7,7 +7,9 @@ import { useEffect, useMemo, useState } from 'react'
 import { edgesOf, NODE_H, NODE_W, specFromGraph, usedNodeIds, validate } from '../../engine/setup/derive'
 import { HOST_KINDS, type GNode, type NodeKind } from '../../engine/setup/types'
 import type { Turn } from '../../engine/tracing/model'
+import { quarantineCode } from '../../engine/agents/rules'
 import { buildSession, download, parseSession, sessionFileName } from '../../engine/session/io'
+import type { ConnectionSettings } from '../connections/useConnection'
 import { OpenFile } from '../../shared/OpenFile'
 import { useAccentHex } from '../settings/appearance'
 import { ResizeHandle } from '../../shared/ResizeHandle'
@@ -66,7 +68,7 @@ function Canvas({ arch, turn }: { arch: Architecture; turn: Turn | null }) {
   const rf = useReactFlow<ArchFlowNode>()
   const dark = useDark()
   const accent = useAccentHex()
-  const used = useMemo(() => (turn ? usedNodeIds(nodes, turn.calls) : new Set<string>()), [nodes, turn])
+  const used = useMemo(() => (turn ? usedNodeIds(nodes, turn.calls, (turn.steps ?? []).filter((st) => st.kind === 'hook').map((st) => st.id)) : new Set<string>()), [nodes, turn])
 
   const flowNodes: ArchFlowNode[] = useMemo(() => nodes.map((n) => ({
     id: n.id, type: 'arch', position: { x: n.x, y: n.y }, selected: n.id === selectedId,
@@ -152,14 +154,18 @@ function Toolbar({ arch, onConfig, config, canvasKey, refit }: { arch: Architect
       <button className={config ? 'btn' : 'btn-outline'} onClick={onConfig}>Config</button>
       <button className="btn-outline" onClick={() => download(sessionFileName('setup'), buildSession({ setup: arch.nodes, turns: [], history: [] }))}>Save setup</button>
       <OpenFile label="Open setup" onText={(t) => {
-        try { arch.replace(parseSession(t).setup); refit() } catch (e) { alert(e instanceof Error ? e.message : String(e)) }
+        try {
+          const { nodes, count } = quarantineCode(parseSession(t).setup)
+          arch.replace(nodes); refit()
+          if (count) alert(`This setup has ${count} JavaScript hook${count === 1 ? '' : 's'}. ${count === 1 ? 'It is' : 'They are'} switched off until you have read the code and switched ${count === 1 ? 'it' : 'them'} on.`)
+        } catch (e) { alert(e instanceof Error ? e.message : String(e)) }
       }} />
       <button className="btn-outline" onClick={() => { if (confirm('Replace the architecture with the sample?')) { arch.reset(); refit() } }}>Reset sample</button>
     </div>
   )
 }
 
-function Inner({ arch, turn, onClearTurn }: { arch: Architecture; turn: Turn | null; onClearTurn: () => void }) {
+function Inner({ arch, turn, onClearTurn, conn }: { arch: Architecture; turn: Turn | null; onClearTurn: () => void; conn?: ConnectionSettings }) {
   const rf = useReactFlow<ArchFlowNode>()
   const [config, setConfig] = useState(false)
   const panel = usePanelWidth('ace-w-archpanel', 340, 260, 640)
@@ -177,7 +183,7 @@ function Inner({ arch, turn, onClearTurn }: { arch: Architecture; turn: Turn | n
         <button className="btn-outline" onClick={() => navigator.clipboard.writeText(JSON.stringify(spec, null, 2))}>Copy</button>
       </div>
     )
-    : selected && <NodePanel key={selected.id} arch={arch} node={selected} />
+    : selected && <NodePanel key={selected.id} arch={arch} node={selected} conn={conn} />
 
   return (
     <div className="flex h-full min-h-0 flex-col gap-3">
@@ -220,6 +226,6 @@ function Inner({ arch, turn, onClearTurn }: { arch: Architecture; turn: Turn | n
   )
 }
 
-export function ArchitectureTab({ arch, turn, onClearTurn }: { arch: Architecture; turn: Turn | null; onClearTurn: () => void }) {
-  return <ReactFlowProvider><Inner arch={arch} turn={turn} onClearTurn={onClearTurn} /></ReactFlowProvider>
+export function ArchitectureTab({ arch, turn, onClearTurn, conn }: { arch: Architecture; turn: Turn | null; onClearTurn: () => void; conn?: ConnectionSettings }) {
+  return <ReactFlowProvider><Inner arch={arch} turn={turn} onClearTurn={onClearTurn} conn={conn} /></ReactFlowProvider>
 }

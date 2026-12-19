@@ -137,8 +137,11 @@ export function SessionsMenu({ lib, busy, onNew }: Props) {
               <button className="btn-outline px-2.5 py-1.5 text-xs" onClick={() => void downloadAll()} title="Every session in one JSON file. Your API key is never included.">Download all</button>
               <OpenFile label="Open file" className="btn-outline px-2.5 py-1.5 text-xs" onText={async (t) => {
                 try {
-                  const n = await lib.importText(t)
-                  if (n === 1) setOpen(false); else flash(`Added ${n} sessions to the list.`)
+                  const { sessions: n, codeHooks } = await lib.importText(t)
+                  const code = codeHooks ? ` ${codeHooks} JavaScript hook${codeHooks === 1 ? ' is' : 's are'} switched off until you read the code and switch ${codeHooks === 1 ? 'it' : 'them'} on (Architecture tab).` : ''
+                  if (n === 1 && !code) setOpen(false)
+                  else if (n === 1) alert(`Opened.${code}`)
+                  else flash(`Added ${n} sessions to the list.${code}`)
                 } catch (e) { flash(e instanceof Error ? e.message : String(e)) }
               }} />
               <button className="btn-outline ml-auto px-2.5 py-1.5 text-xs text-red-700 dark:text-red-400" disabled={busy} onClick={() => void removeAll()}>Delete all</button>

@@ -29,8 +29,23 @@ export const DEFAULT_LIMITS: LimitSettings = { maxApiCalls: 8, maxToolCalls: 0, 
 export const DEFAULT_RETRIES = 1
 
 export type KbMode = 'inject' | 'tool'
-export type HookEvent = 'output' | 'tool_call'
+/** When a hook runs. An LLM judge supports 'output' and 'tool_call'; rules and code support all four. */
+export type HookEvent = 'turn_start' | 'tool_call' | 'tool_result' | 'output'
 export type HookOnFail = 'retry' | 'block' | 'warn'
+/** llm: a model answers a yes/no question. rule: a fixed check picked from a menu. code: the user's JavaScript. */
+export type HookType = 'llm' | 'rule' | 'code'
+
+/** A deterministic check. `check` says when the hook FAILS. */
+export interface HookRule {
+  check: 'contains' | 'missing' | 'matches' | 'no_match' | 'longer_than' | 'not_json' | 'tool_in' | 'none'
+  /** Text, a regular expression, a number of characters, or comma-separated tool names. */
+  value: string
+  caseSensitive?: boolean
+  /** Added to the message (turn_start) or to the tool result (tool_result) when the check passes. */
+  inject?: string
+}
+
+export const DEFAULT_RULE: HookRule = { check: 'contains', value: '', caseSensitive: false, inject: '' }
 
 export interface KbDoc { name: string; text: string }
 
@@ -62,8 +77,16 @@ export interface GNode {
   kbMode?: KbMode
   docs?: KbDoc[]
   topK?: number
-  /** Hooks (an LLM judge). */
+  /** Hooks. Older setups have no type: they are LLM judges. */
+  hookType?: HookType
   hookEvent?: HookEvent
+  rule?: HookRule
+  /** Code hooks: the body of a JavaScript function that receives `input`. */
+  code?: string
+  /** Code hooks: what happens when the code throws or takes too long. */
+  onError?: 'pass' | 'fail'
+  /** Hooks: switched off (for example, a code hook that came from a file). */
+  disabled?: boolean
   /** The yes/no question the judge answers about the output or the tool call. */
   question?: string
   onFail?: HookOnFail
@@ -79,7 +102,14 @@ export const LEAF_KINDS: NodeKind[] = ['skill', 'tool', 'mcp', 'kb', 'hook']
 export interface SkillSpec { name: string; description: string; body: string }
 export interface McpSpec { id: string; name: string; url: string; allow: string[]; retries: number }
 export interface KbSpec { id: string; name: string; mode: KbMode; docs: KbDoc[]; topK: number }
-export interface HookSpec { id: string; name: string; event: HookEvent; question: string; onFail: HookOnFail; model: string }
+export interface HookSpec {
+  id: string; name: string; type: HookType; event: HookEvent; onFail: HookOnFail
+  /** LLM judge. */
+  question: string; model: string
+  rule?: HookRule
+  code?: string
+  onError?: 'pass' | 'fail'
+}
 
 /** A runnable agent, derived from the graph. Sub-agents nest inside their parent. */
 export interface AgentSpec {
