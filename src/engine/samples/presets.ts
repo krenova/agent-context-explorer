@@ -182,6 +182,106 @@ export const PRESETS: Preset[] = [
     },
   },
   {
+    id: 'workflow', level: 'Level 5', name: 'Workflow with a loop',
+    summary: 'A writer and a critic joined by arrows. The app, not the model, decides what runs next: the draft goes back to the writer until the critic approves it.',
+    lookFor: [
+      'The step list numbers each step: Writer, Critic, Writer again, Critic again. No model chose that order; the app followed the arrows.',
+      'The Critic receives only the draft. Its reply starts with "REVISE", so the arrow "if it contains APPROVED" does not hold and the "otherwise" arrow sends the work back.',
+      'The Writer’s second call receives the whole workflow so far: your message, its first draft and the Critic’s feedback, each labelled.',
+      'Turn 2 takes the short path: the Critic approves the first draft. Select each turn and compare the numbered path on the canvas.',
+    ],
+    graph: () => [
+      { id: 'user', kind: 'user', title: 'You', desc: 'Your message starts the workflow.', x: 40, y: 120, maxSteps: 8, next: [{ id: 'L1', to: 'P1' }] },
+      {
+        id: 'P1', kind: 'step', title: 'Writer', desc: 'Writes the explanation.', x: 330, y: 120, input: 'all', passOn: 'output', sees: 'conversation',
+        body: 'You write short, clear explanations for first-year students. If you are given feedback from a reviewer, rewrite your draft to fix it. Reply with the explanation only.',
+        memory: { ...DEFAULT_MEMORY }, limits: { ...DEFAULT_LIMITS }, next: [{ id: 'L1', to: 'P2' }],
+      },
+      {
+        id: 'P2', kind: 'step', title: 'Critic', desc: 'Approves the draft or asks for changes.', x: 620, y: 120, input: 'last', passOn: 'input', sees: 'turn',
+        body: 'You review an explanation written for a first-year student. If it uses jargon without explaining it, or is longer than three sentences, reply "REVISE:" followed by one line of feedback. Otherwise reply "APPROVED".',
+        memory: { ...DEFAULT_MEMORY }, limits: { ...DEFAULT_LIMITS },
+        next: [{ id: 'L1', to: 'E1', when: { check: 'contains', value: 'APPROVED', caseSensitive: true } }, { id: 'L2', to: 'P1' }],
+      },
+      { id: 'E1', kind: 'end', title: 'End', desc: 'The answer you see.', x: 910, y: 120 },
+    ],
+    sample: {
+      turns: [
+        {
+          user: 'Explain what a context window is, for a first-year student.',
+          replies: [
+            say('A context window is the maximum number of tokens an LLM can attend to in a single forward pass, including the system prompt, tool schemas and message history.',
+              'Define it precisely.', usage(180, 45)),
+            say('REVISE: "tokens", "attend to" and "forward pass" are jargon a first-year student will not know. Use everyday words.',
+              'The draft is accurate but full of unexplained terms.', usage(160, 30)),
+            say('A context window is everything the model can read at once: its instructions, the conversation so far and your newest message. Anything outside it, the model simply cannot see.',
+              'The reviewer wants plain words. Keep the idea, drop the jargon.', usage(300, 45)),
+            say('APPROVED', 'Plain words, two sentences, accurate.', usage(170, 5)),
+          ],
+        },
+        {
+          user: 'Now one sentence on why long chats cost more.',
+          replies: [
+            say('Every message sends the whole conversation again, so the longer the chat, the more the model has to read each time, and you pay for all of it.',
+              'Earlier turn: the context window. Build on it in one sentence.', usage(260, 35)),
+            say('APPROVED', 'One sentence, no jargon.', usage(150, 5)),
+          ],
+        },
+      ],
+    },
+  },
+  {
+    id: 'router', level: 'Level 6', name: 'Router',
+    summary: 'A router sends each message to the right step: maths questions to a step with a calculator, writing requests to a writer. Only the chosen step runs.',
+    lookFor: [
+      'Each turn starts with a router call: a small API call whose only job is to reply with a route name. Open it in the inspector.',
+      'Only the chosen step runs. Turn 1 uses the Maths step and its calculator; turn 2 never touches them.',
+      'Compare with Level 4: there the orchestrator model decides when to delegate. Here the app routes, and the model only picks a label.',
+    ],
+    graph: () => [
+      { id: 'user', kind: 'user', title: 'You', desc: 'Your message starts the workflow.', x: 40, y: 120, maxSteps: 6, next: [{ id: 'L1', to: 'R1' }] },
+      {
+        id: 'R1', kind: 'router', title: 'Triage', desc: 'Picks the next step.', x: 330, y: 120,
+        body: 'Decide whether the message needs a calculation or a piece of writing.',
+        next: [
+          { id: 'L1', to: 'P1', route: 'maths', routeDesc: 'any calculation or question about numbers' },
+          { id: 'L2', to: 'P2', route: 'writing', routeDesc: 'anything to write, explain or rephrase' },
+        ],
+      },
+      {
+        id: 'P1', kind: 'step', title: 'Maths', desc: 'Calculations.', x: 620, y: 0, input: 'last', passOn: 'output', sees: 'turn',
+        body: 'You answer calculation questions. Always use the calculator for arithmetic, then reply with the number and one short sentence.',
+        memory: { ...DEFAULT_MEMORY }, limits: { ...DEFAULT_LIMITS }, next: [{ id: 'L1', to: 'E1' }],
+      },
+      { id: 'T1', kind: 'tool', title: 'Calculator', desc: 'Arithmetic.', builtin: 'calculator', parent: 'P1', x: 620, y: -200 },
+      {
+        id: 'P2', kind: 'step', title: 'Writer', desc: 'Short pieces of writing.', x: 620, y: 260, input: 'last', passOn: 'output', sees: 'conversation',
+        body: 'You write what is asked, briefly and clearly.',
+        memory: { ...DEFAULT_MEMORY }, limits: { ...DEFAULT_LIMITS }, next: [{ id: 'L1', to: 'E1' }],
+      },
+      { id: 'E1', kind: 'end', title: 'End', desc: 'The answer you see.', x: 910, y: 120 },
+    ],
+    sample: {
+      turns: [
+        {
+          user: 'What is 15% of 240?',
+          replies: [
+            say('maths', '', usage(120, 2)),
+            call('call_1', 'calculator', { expression: '0.15*240' }, 'Percentage of a number: use the calculator.', usage(210, 25)),
+            say('15% of 240 is **36**.', 'The calculator returned 36.', usage(250, 15)),
+          ],
+        },
+        {
+          user: 'Write a one-line motto for a study group.',
+          replies: [
+            say('writing', '', usage(125, 2)),
+            say('"Alone we cram, together we understand."', 'Short, memorable, about learning together.', usage(140, 15)),
+          ],
+        },
+      ],
+    },
+  },
+  {
     id: 'mcp', level: 'Extra', name: 'MCP server',
     summary: 'Level 4 plus a Star Wars agent whose tools come from a public MCP server on the web.',
     lookFor: [

@@ -114,6 +114,7 @@ export function Inspector({ turn, width, onClose }: { turn: Turn; width?: number
                 {c.meta?.parentRunId && <span className="mr-1 text-zinc-400">↳</span>}API call {i + 1}
                 {c.meta?.purpose === 'hook_judge' && <span className="ml-2 rounded bg-zinc-200 px-1.5 py-0.5 text-[10px] font-bold uppercase dark:bg-zinc-700">hook</span>}
                 {c.meta?.purpose === 'memory_summary' && <span className="ml-2 rounded bg-zinc-200 px-1.5 py-0.5 text-[10px] font-bold uppercase dark:bg-zinc-700">memory</span>}
+                {c.meta?.purpose === 'route' && <span className="ml-2 rounded bg-zinc-200 px-1.5 py-0.5 text-[10px] font-bold uppercase dark:bg-zinc-700">router</span>}
                 <span className="font-normal text-zinc-500"> · {c.meta ? `${c.meta.agentName}: ` : ''}{summarize(c)}</span>
               </div>
               <div className="text-[11px] text-zinc-500">

@@ -398,11 +398,33 @@ tab loses nothing.
 - **Using an architecture** starts a new session, or reuses the open one when it has no turns yet.
 - **Yours:** save the canvas by name, open, save over, rename, download, delete, or open a file. Saved in
   `localStorage` (`ace-architectures-v1`). Code hooks from opened files arrive switched off.
-- **Recorded examples (no key):** Levels 1 to 4 each have a scripted conversation (`replay.ts`). The real agent
+- **Recorded examples (no key):** Levels 1 to 6 each have a scripted conversation (`replay.ts`). The real agent
   loop runs, with tools, skills, knowledge-base search and hooks, against a fake provider at
   `recorded-example.invalid`, so the inspector shows real API calls. The session is labelled "Recorded example"
   and the lesson notes sit above the chat. Examples open from the Architectures menu or the session list.
   The scripted replies can later be swapped for real recordings.
+
+### Workflows (built, phase 1)
+
+An architecture is either an orchestrator with sub-agents or a workflow: a directed graph the app walks itself.
+Adding a Step, Router or End node turns the canvas into a workflow (`isWorkflow`). Nodes:
+
+- **Start** (the user node): the message enters here. Holds the step cap (`maxSteps`, default 10).
+- **Step**: one agent run (instructions, tools, skills, knowledge, MCP, hooks; no sub-agents yet). Options: what goes
+  in (the previous text, or the user message plus everything written so far), what goes on (its own output, or the
+  text it was given, for checkers), and what it sees (the conversation so far, or only this turn).
+- **Router**: one non-streamed API call; the model replies with a route name (`readRoute`: exact, then contained,
+  then the unnamed fallback route).
+- **End**: the last text that reaches it is the answer.
+
+Arrows (`next: FlowLink[]`) carry an optional condition that reuses the hook rule checks (contains, missing, matches,
+longer than, not JSON). Conditional arrows are tried first, then the "otherwise" arrow. Loops are allowed; the step
+cap stops runaway loops. `runWorkflow` (`agents/workflow.ts`) sends `flow_start`/`flow_end` events, so each step is a
+group in the step list and the inspector, with its API calls nested under it. The canvas numbers the nodes in the order
+the selected turn visited them. Drag from a node's edge to another node to add an arrow; the side panel edits arrows
+(target, condition or route, order). Level 5 (Writer and Critic loop) and Level 6 (Router) have recorded examples.
+
+Phase 2 (not built): parallel branches and joins, shared variables, sub-agents inside steps.
 
 ### Front page (built)
 
@@ -456,7 +478,7 @@ The app works on phones, tablets, laptops and desktops (breakpoints: phone under
 | 2a | Architecture canvas and real agents | **Built.** The Architecture tab (React Flow) edits one graph, and the agents are built from it. Sub-agents are tools on their parent with fresh history; skills load on demand; MCP tools come from real servers (Star Wars is in the sample); each API call is tagged with its agent and nested under the call that started it in the inspector. Checked in a real browser with a mock provider. Still to do from milestone 2: memory, limits, retries, knowledge bases and hooks. |
 | 2 | Engine | **Built.** Memory strategies (everything, last N turns, token budget, summarise) for the orchestrator and remember-last-tasks for sub-agents; limits (API calls, tool calls, tokens); tool and MCP retries; knowledge bases (BM25, injected or as a search tool); LLM-judge hooks on the answer (retry, block, warn) or before tool calls. 55 tests with mocked responses. |
 | 3 | UI port | **Built.** Conversation, Architecture (with knowledge-base and hook nodes, and memory, limits and retries in the side panel) and Connection tabs, an inspector with a By API call and a Grouped by part view, and a text size control. Checked in a real browser with a mock provider, light and dark. |
-| 4 | Session files and samples | **Built:** sessions saved in the browser with a session list, session files (one or all), a built-in architecture ladder, saved architectures, and recorded examples for Levels 1 to 4 that need no key. |
+| 4 | Session files and samples | **Built:** sessions saved in the browser with a session list, session files (one or all), a built-in architecture ladder, saved architectures, and recorded examples for Levels 1 to 6 that need no key (5 and 6 are workflows). |
 | 5 | Publish | **Live** on GitHub Pages. Still to do: a live check with real provider keys, and a 3 to 5 person trial before class. |
 
 ---

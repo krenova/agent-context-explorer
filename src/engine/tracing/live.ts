@@ -17,8 +17,10 @@ export type LiveEvent =
   | { type: 'hook_start'; runId: string; hookId: string; name: string; on: HookEvent; hookType?: HookType }
   | { type: 'hook_end'; runId: string; hookId: string; pass: boolean; reason: string; onFail: string; inject?: string; hookType?: HookType }
   | { type: 'memory'; agent: string; note: string }
+  | { type: 'flow_start'; runId: string; nodeId: string; name: string; kind: 'step' | 'router'; n: number }
+  | { type: 'flow_end'; runId: string; ok: boolean; result: string }
 
-export type StepKind = 'thinking' | 'note' | 'tool' | 'delegate' | 'hook' | 'memory' | 'error'
+export type StepKind = 'thinking' | 'note' | 'tool' | 'delegate' | 'hook' | 'memory' | 'error' | 'flow'
 
 export interface Step {
   id: string
@@ -146,6 +148,16 @@ export function applyLive(s: LiveState, e: LiveEvent, now = Date.now()): LiveSta
       // A rejected answer is rewritten, so the draft starts again.
       return { ...s, steps, draft: !e.pass && e.onFail === 'retry' && (s.depthOf[e.runId] ?? 0) === 0 ? '' : s.draft }
     }
+    case 'flow_start': {
+      // A workflow step or router. Its own calls and tools appear nested under it.
+      add({ id: `flow:${e.nodeId}:${e.runId}`, kind: 'flow', agent: e.name, depth: 0, title: `${e.n} · ${e.kind === 'router' ? 'Router' : 'Step'}: ${e.name}`, detail: '' })
+      return { ...s, steps, depthOf: { ...s.depthOf, [e.runId]: 0 }, agentOf: { ...s.agentOf, [e.runId]: e.name } }
+    }
+    case 'flow_end': {
+      const i = lastIdx((x) => x.kind === 'flow' && x.id.endsWith(`:${e.runId}`))
+      if (i >= 0) steps[i] = { ...steps[i], result: short(e.result, 800), status: e.ok ? 'done' : 'error', endedAt: now }
+      return { ...s, steps }
+    }
     case 'memory': {
       add({ id: `memory:${steps.length}`, kind: 'memory', agent: e.agent, depth: 0, title: 'Trimmed the conversation history', detail: e.note, status: 'done' })
       return { ...s, steps }
@@ -159,9 +171,15 @@ export function liveStatus(s: LiveState): string {
   if (running) {
     if (running.kind === 'thinking') return running.depth ? `${running.agent} is thinking…` : 'Thinking…'
     if (running.kind === 'delegate') return `${running.title.replace(/^Asked/, 'Asking')}…`
+    if (running.kind === 'flow') return `${running.title.replace(/^\d+ · /, '')}…`
     if (running.kind === 'hook') return `${running.title.replace(/^Checked/, 'Being checked')}…`
     return `${running.title.replace(/^Used/, 'Using').replace(/^Searched/, 'Searching').replace(/^Loaded/, 'Loading')}…`
   }
   if (s.draft) return 'Writing the answer…'
   return 'Working…'
+}
+
+/** The workflow nodes a turn went through, in order, read from its steps (Start and End are added by the caller). */
+export function flowPathOf(steps: Step[] = []): string[] {
+  return steps.filter((s) => s.kind === 'flow').map((s) => s.id.split(':')[1])
 }

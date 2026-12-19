@@ -25,6 +25,8 @@ const TEACHES: Record<string, string> = {
   tools: 'A calculator and a clock: the model asks, the app runs.',
   skills: 'Instructions and passages added only when needed.',
   subagents: 'An orchestrator delegates; each agent gets a fresh context.',
+  workflow: 'Steps joined by arrows. The app decides what runs next, loops included.',
+  router: 'One small call picks a route; only that step runs.',
   mcp: 'Tools from a server on the web. Needs that server to be up.',
 }
 

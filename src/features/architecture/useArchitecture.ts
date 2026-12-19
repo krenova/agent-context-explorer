@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useState } from 'react'
 import { DEFAULT_PRESET, presetGraph } from '../../engine/samples/presets'
 import { freeSpot, tidy } from '../../engine/setup/derive'
-import { DEFAULT_LIMITS, DEFAULT_MEMORY, HOST_KINDS, type GNode, type NodeKind } from '../../engine/setup/types'
+import { DEFAULT_LIMITS, DEFAULT_MEMORY, FLOW_KINDS, HOST_KINDS, isWorkflow, type FlowLink, type GNode, type NodeKind } from '../../engine/setup/types'
 import { BUILTIN_TOOLS } from '../../engine/tools/registry'
 
 const KEY = 'ace-arch-v1'
@@ -9,18 +9,18 @@ const KEY = 'ace-arch-v1'
 function load(): GNode[] {
   try {
     const raw = JSON.parse(localStorage.getItem(KEY) ?? 'null') as GNode[] | null
-    if (Array.isArray(raw) && raw.some((n) => n.kind === 'orch')) return withDefaults(raw)
+    if (Array.isArray(raw) && (raw.some((n) => n.kind === 'orch') || isWorkflow(raw))) return withDefaults(raw)
   } catch { /* fall through to the sample */ }
   return tidy(presetGraph(DEFAULT_PRESET))
 }
 
 /** Older saved graphs lack the newer fields; fill them in so every node can be edited. */
 export function withDefaults(ns: GNode[]): GNode[] {
-  return ns.map((n) => (n.kind === 'orch' || n.kind === 'agent')
+  return ns.map((n) => (n.kind === 'orch' || n.kind === 'agent' || n.kind === 'step')
     ? { ...n, memory: { ...DEFAULT_MEMORY, ...n.memory }, limits: { ...DEFAULT_LIMITS, ...n.limits } } : n)
 }
 
-const PREFIX: Record<NodeKind, string> = { user: 'U', orch: 'O', agent: 'A', skill: 'S', tool: 'T', mcp: 'M', kb: 'K', hook: 'H' }
+const PREFIX: Record<NodeKind, string> = { user: 'U', orch: 'O', agent: 'A', skill: 'S', tool: 'T', mcp: 'M', kb: 'K', hook: 'H', step: 'P', router: 'R', end: 'E' }
 export const TOOL_LABELS: Record<string, string> = { calculator: 'Calculator', get_current_time: 'Clock' }
 
 function nextId(nodes: GNode[], kind: NodeKind) {
@@ -49,6 +49,15 @@ function defaults(kind: NodeKind, nodes: GNode[], id: string): Omit<GNode, 'x' |
       id, kind, title: 'Output check', desc: 'An LLM judge.', hookEvent: 'output', onFail: 'retry',
       question: 'Is the answer accurate, on topic and free of anything harmful?', judgeModel: '',
     }
+    case 'step': return {
+      id, kind, title: 'New step', desc: 'One step of the workflow.', input: 'last', passOn: 'output', sees: 'conversation',
+      body: 'You are one step in a workflow. Do your part with the text you are given and reply with the result only.',
+    }
+    case 'router': return {
+      id, kind, title: 'Router', desc: 'Picks the next step.',
+      body: 'Decide which kind of request this is.', next: [],
+    }
+    case 'end': return { id, kind, title: 'End', desc: 'The answer you see.' }
     default: return { id, kind, title: kind, desc: '' }
   }
 }
@@ -77,6 +86,24 @@ export function useArchitecture() {
   const add = useCallback((kind: NodeKind, hostId?: string | null, at?: { x: number; y: number }) => {
     let created = ''
     setNodes((ns) => {
+      if (FLOW_KINDS.includes(kind)) {
+        // Workflow nodes stand on their own, to the right of the rightmost one.
+        if (kind === 'end' && ns.some((n) => n.kind === 'end')) return ns
+        const id = nextId(ns, kind)
+        created = id
+        const flow = ns.filter((n) => FLOW_KINDS.includes(n.kind) || n.kind === 'user')
+        const pos = at ?? freeSpot(ns, Math.max(0, ...flow.map((n) => n.x)) + 290, flow[0]?.y ?? 120)
+        return [...ns, { ...defaults(kind, ns, id), ...pos }]
+      }
+      if (isWorkflow(ns)) {
+        if (kind === 'agent') return ns
+        const host = ns.find((n) => n.id === hostId && n.kind === 'step') ?? ns.find((n) => n.kind === 'step')
+        if (!host) return ns
+        const id = nextId(ns, kind)
+        created = id
+        const kids = ns.filter((n) => n.parent === host.id)
+        return [...ns, { ...defaults(kind, ns, id), parent: host.id, ...(at ?? freeSpot(ns, host.x, host.y + 190 + kids.length * 104)) }]
+      }
       const orch = ns.find((n) => n.kind === 'orch')
       const chosen = ns.find((n) => n.id === hostId && HOST_KINDS.includes(n.kind))
       const host = kind === 'agent' ? orch : chosen ?? orch
@@ -96,13 +123,30 @@ export function useArchitecture() {
       const doomed = new Set([id])
       let grew = true
       while (grew) { grew = false; for (const n of ns) if (n.parent && doomed.has(n.parent) && !doomed.has(n.id)) { doomed.add(n.id); grew = true } }
-      return ns.filter((n) => !doomed.has(n.id))
+      // Arrows into a removed node go too.
+      return ns.filter((n) => !doomed.has(n.id)).map((n) => (n.next?.some((l) => doomed.has(l.to)) ? { ...n, next: n.next.filter((l) => !doomed.has(l.to)) } : n))
     })
     setSelectedId(null)
   }, [])
 
+  /** Adds a one-way workflow arrow. From a router it becomes a new route. Duplicates and arrows into Start are ignored. */
+  const link = useCallback((from: string, to: string) => {
+    setNodes((ns) => {
+      const a = ns.find((n) => n.id === from)
+      const b = ns.find((n) => n.id === to)
+      if (!a || !b || a.id === b.id || b.kind === 'user' || a.kind === 'end') return ns
+      if (!(a.kind === 'user' || FLOW_KINDS.includes(a.kind)) || !FLOW_KINDS.includes(b.kind)) return ns
+      const links = a.next ?? []
+      if (links.some((l) => l.to === to)) return ns
+      let i = links.length + 1
+      while (links.some((l) => l.id === `L${i}`)) i++
+      const l: FlowLink = { id: `L${i}`, to, ...(a.kind === 'router' ? { route: b.title.toLowerCase().replace(/[^a-z0-9]+/g, '_').replace(/^_|_$/g, ''), routeDesc: '' } : {}) }
+      return ns.map((n) => (n.id === from ? { ...n, next: [...links, l] } : n))
+    })
+  }, [])
+
   return {
-    nodes, selectedId, setSelectedId, update, add, remove,
+    nodes, selectedId, setSelectedId, update, add, remove, link,
     setNodes,
     tidyUp: () => setNodes((ns) => tidy(ns)),
     /** Replaces the whole graph (opening a saved setup or session). */

@@ -8,7 +8,7 @@ function StatusIcon({ status }: { status: Step['status'] }) {
   return <span className="mt-0.5 w-3.5 shrink-0 text-center text-xs text-zinc-400" aria-label="done">✓</span>
 }
 
-const KIND_ICON: Record<Step['kind'], string> = { thinking: '✦', note: '›', tool: '⚙', delegate: '↗', hook: '⚖', memory: '≡', error: '!' }
+const KIND_ICON: Record<Step['kind'], string> = { thinking: '✦', note: '›', tool: '⚙', delegate: '↗', hook: '⚖', memory: '≡', error: '!', flow: '→' }
 
 const secs = (ms: number) => (ms < 1000 ? '<1 s' : `${Math.round(ms / 1000)} s`)
 

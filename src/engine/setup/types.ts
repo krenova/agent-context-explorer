@@ -1,7 +1,33 @@
 // The architecture the user draws on the canvas. This graph is the single source of truth:
 // the canvas edits it, and the agents are built from it.
 
-export type NodeKind = 'user' | 'orch' | 'agent' | 'skill' | 'tool' | 'mcp' | 'kb' | 'hook'
+export type NodeKind = 'user' | 'orch' | 'agent' | 'skill' | 'tool' | 'mcp' | 'kb' | 'hook' | 'step' | 'router' | 'end'
+
+/** Workflow nodes. An architecture is either an orchestrator with sub-agents, or a workflow of these. */
+export const FLOW_KINDS: NodeKind[] = ['step', 'router', 'end']
+
+/** When a workflow arrow is taken, judged on the text the step passes on. No condition: always (the default arrow). */
+export interface FlowCond {
+  check: 'contains' | 'missing' | 'matches' | 'no_match' | 'longer_than' | 'not_json'
+  value: string
+  caseSensitive?: boolean
+}
+
+/** A one-way arrow from a workflow node to the next one. */
+export interface FlowLink {
+  id: string
+  to: string
+  /** Steps and the start: the arrow is taken when this holds. None: the default arrow. */
+  when?: FlowCond
+  /** Routers: the route's name, which the model picks. */
+  route?: string
+  /** Routers: when to pick this route (shown to the model). */
+  routeDesc?: string
+}
+
+/** A workflow is any graph with an End node or a step. */
+export const isWorkflow = (nodes: { kind: NodeKind }[]) => nodes.some((n) => n.kind === 'end' || n.kind === 'step' || n.kind === 'router')
+export const DEFAULT_MAX_STEPS = 10
 
 export type MemoryStrategy = 'all' | 'last_n' | 'summarise' | 'token_budget'
 
@@ -94,9 +120,19 @@ export interface GNode {
   judgeModel?: string
   /** Orchestrator: add formatting instructions (Markdown, LaTeX, mermaid) to its system prompt. Default on. */
   formatHint?: boolean
+  /** Workflow nodes (the user node is the Start): the arrows out, checked in order. */
+  next?: FlowLink[]
+  /** Steps: what the step receives. last: what the previous step passed on. all: the whole workflow so far. */
+  input?: 'last' | 'all'
+  /** Steps: what the step passes on. output: its answer. input: what it received (it only checks or routes). */
+  passOn?: 'output' | 'input'
+  /** Steps: whether the step sees earlier turns of the conversation (your messages and the final answers). */
+  sees?: 'conversation' | 'turn'
+  /** Start (the user node in a workflow): the most steps one turn may run, loops included. */
+  maxSteps?: number
 }
 
-export const HOST_KINDS: NodeKind[] = ['orch', 'agent']
+export const HOST_KINDS: NodeKind[] = ['orch', 'agent', 'step']
 export const LEAF_KINDS: NodeKind[] = ['skill', 'tool', 'mcp', 'kb', 'hook']
 
 export interface SkillSpec { name: string; description: string; body: string }

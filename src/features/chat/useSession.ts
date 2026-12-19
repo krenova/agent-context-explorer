@@ -2,7 +2,8 @@ import { useCallback, useRef, useState } from 'react'
 import { runAgent, type McpPool, type TaskMemory } from '../../engine/agents/build'
 import { prepareHistory } from '../../engine/agents/memory'
 import type { CallRecord, Message } from '../../engine/providers'
-import { specFromGraph } from '../../engine/setup/derive'
+import { specFromGraph, workflowFromGraph } from '../../engine/setup/derive'
+import { runWorkflow } from '../../engine/agents/workflow'
 import type { GNode } from '../../engine/setup/types'
 import { applyLive, emptyLive, type LiveEvent, type LiveState } from '../../engine/tracing/live'
 import type { Turn } from '../../engine/tracing/model'
@@ -30,7 +31,8 @@ export function useSession(settings: ConnectionSettings, graph: GNode[]) {
   const send = useCallback(async (text: string) => {
     if (!text.trim() || busy) return
     const spec = specFromGraph(graph)
-    if (!spec) return
+    const wf = spec ? null : workflowFromGraph(graph)
+    if (!spec && !wf) return
     abort.current = new AbortController()
     const t0 = performance.now()
     const startedAt = Date.now()
@@ -51,6 +53,20 @@ export function useSession(settings: ConnectionSettings, graph: GNode[]) {
     const modelSettings = toModelSettings(settings)
     let turn: Turn
     try {
+      if (wf) {
+        // A workflow: the app walks the arrows. The history it keeps is your messages and the final answers.
+        const historyLen = history.current.length
+        const r = await runWorkflow(wf, {
+          conn, model, settings: modelSettings, signal: abort.current.signal,
+          mcpPool: mcpPool.current, taskMemory: taskMemory.current, onCall: (c) => calls.push(c), warnings, onEvent, runHookCode: runInSandbox,
+        }, { userText: text, history: history.current })
+        if (r.stoppedBy === 'done') history.current = [...history.current, ...r.messages]
+        turn = {
+          id: Date.now(), n: 0, user: text, output: r.stoppedBy === 'done' ? r.output : '', stoppedBy: r.stoppedBy, calls,
+          historyLen, durationMs: Math.round(performance.now() - t0), warnings,
+          error: r.stoppedBy === 'done' ? undefined : r.stoppedBy === 'limit' ? `Stopped because ${r.limitReason ?? 'a limit was reached'}.` : (r.limitReason ?? 'The workflow failed.'),
+        }
+      } else if (spec) {
       const prep = await prepareHistory(history.current, spec.memory, { conn, model, settings: modelSettings, signal: abort.current.signal })
       if (prep.summaryCall) {
         prep.summaryCall.meta = { agentId: spec.id, agentName: spec.name, runId: `${spec.id}#memory`, historyLen: 0, purpose: 'memory_summary' }
@@ -70,6 +86,7 @@ export function useSession(settings: ConnectionSettings, graph: GNode[]) {
         id: Date.now(), n: 0, user: text, output: r.output, stoppedBy: r.stoppedBy, calls,
         historyLen, durationMs: Math.round(performance.now() - t0), error, warnings,
       }
+      } else throw new Error('Nothing to run.')
     } catch (e) {
       const stopped = (e as Error).name === 'AbortError'
       turn = {

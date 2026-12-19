@@ -1,6 +1,6 @@
 import { BUILTIN_TOOLS } from '../tools/registry'
 import { hookProblem, hookReady } from '../agents/rules'
-import { DEFAULT_LIMITS, DEFAULT_MEMORY, DEFAULT_RETRIES, DEFAULT_RULE, FORMAT_HINT, HOST_KINDS, type AgentSpec, type GNode, type HookSpec } from './types'
+import { DEFAULT_LIMITS, DEFAULT_MAX_STEPS, DEFAULT_MEMORY, DEFAULT_RETRIES, DEFAULT_RULE, FORMAT_HINT, HOST_KINDS, isWorkflow, type AgentSpec, type FlowCond, type GNode, type HookSpec } from './types'
 
 export const slug = (s: string) => s.toLowerCase().replace(/[^a-z0-9]+/g, '_').replace(/^_+|_+$/g, '') || 'agent'
 
@@ -8,6 +8,11 @@ export const slug = (s: string) => s.toLowerCase().replace(/[^a-z0-9]+/g, '_').r
 export function specFromGraph(nodes: GNode[]): AgentSpec | null {
   const orch = nodes.find((n) => n.kind === 'orch')
   if (!orch) return null
+  return hostSpec(nodes, orch)
+}
+
+/** Builds a runnable agent from any host node (the orchestrator, a sub-agent or a workflow step) and what is attached to it. */
+export function hostSpec(nodes: GNode[], host: GNode): AgentSpec {
   const used = new Set<string>()
   const unique = (base: string, id: string) => {
     let name = base
@@ -42,11 +47,45 @@ export function specFromGraph(nodes: GNode[]): AgentSpec | null {
       subagents: kids.filter((k) => k.kind === 'agent').map(build),
     }
   }
-  return build(orch)
+  return build(host)
+}
+
+/** A workflow, ready to run: where it starts, every step and router with its arrows, and the step cap. */
+export interface WorkflowSpec {
+  startId: string
+  endId: string
+  maxSteps: number
+  nodes: Record<string, { node: GNode; spec?: AgentSpec }>
+}
+
+export function workflowFromGraph(nodes: GNode[]): WorkflowSpec | null {
+  if (!isWorkflow(nodes)) return null
+  const start = nodes.find((n) => n.kind === 'user')
+  const end = nodes.find((n) => n.kind === 'end')
+  if (!start || !end) return null
+  const out: WorkflowSpec['nodes'] = {}
+  for (const n of nodes) {
+    if (n.kind === 'step') out[n.id] = { node: n, spec: hostSpec(nodes, n) }
+    else if (n.kind === 'router' || n.kind === 'user' || n.kind === 'end') out[n.id] = { node: n }
+  }
+  return { startId: start.id, endId: end.id, maxSteps: start.maxSteps || DEFAULT_MAX_STEPS, nodes: out }
+}
+
+export const COND_LABEL: Record<FlowCond['check'], string> = {
+  contains: 'contains', missing: 'does not contain', matches: 'matches', no_match: 'does not match', longer_than: 'is longer than', not_json: 'is not JSON',
+}
+
+/** Short text for an arrow, e.g. 'if it contains "APPROVED"', 'route: maths' or 'otherwise'. */
+export function linkLabel(from: GNode, l: { when?: FlowCond; route?: string }): string {
+  if (from.kind === 'router') return l.route ? `route: ${l.route}` : 'if no route fits'
+  if (!l.when) return (from.next ?? []).some((x) => x.when) ? 'otherwise' : ''
+  const v = l.when.check === 'not_json' ? '' : l.when.check === 'matches' || l.when.check === 'no_match' ? ` /${l.when.value}/` : l.when.check === 'longer_than' ? ` ${l.when.value} chars` : ` "${l.when.value}"`
+  return `if it ${COND_LABEL[l.when.check]}${v}`
 }
 
 /** Problems that would stop a run or surprise the user. Shown on the canvas, not thrown. */
 export function validate(nodes: GNode[]): string[] {
+  if (isWorkflow(nodes)) return validateWorkflow(nodes)
   const out: string[] = []
   const orchs = nodes.filter((n) => n.kind === 'orch')
   if (orchs.length !== 1) out.push(orchs.length === 0 ? 'There is no orchestrator.' : 'There is more than one orchestrator.')
@@ -63,14 +102,50 @@ export function validate(nodes: GNode[]): string[] {
   return out
 }
 
+function validateWorkflow(nodes: GNode[]): string[] {
+  const out: string[] = []
+  const ids = new Set(nodes.map((n) => n.id))
+  const byId = new Map(nodes.map((n) => [n.id, n]))
+  const ends = nodes.filter((n) => n.kind === 'end')
+  if (ends.length !== 1) out.push(ends.length === 0 ? 'The workflow has no End.' : 'The workflow has more than one End.')
+  if (nodes.some((n) => n.kind === 'orch' || n.kind === 'agent')) out.push('A workflow cannot also have an orchestrator or sub-agents. Use steps instead.')
+  const start = nodes.find((n) => n.kind === 'user')
+  if (!start?.next?.length) out.push('Start has no arrow to a first step. Drag from Start to a step, or add one in its panel.')
+  for (const n of nodes) {
+    const links = n.next ?? []
+    if (links.some((l) => !ids.has(l.to))) out.push(`${n.title} has an arrow to something that no longer exists.`)
+    if (n.kind === 'step' && !links.length) out.push(`${n.title} has no arrow out, so the workflow would stop there.`)
+    if ((n.kind === 'step' || n.kind === 'user') && links.filter((l) => !l.when).length > 1) out.push(`${n.title} has more than one arrow without a condition; only the first is ever taken. Give the others a condition.`)
+    if ((n.kind === 'step' || n.kind === 'user') && links.length > 1 && !links.some((l) => !l.when)) out.push(`${n.title} has no default arrow ("otherwise"), so the workflow stops if no condition holds.`)
+    if (n.kind === 'router') {
+      if (links.length < 2) out.push(`${n.title} needs at least two routes.`)
+      if (links.some((l) => !l.route?.trim()) && links.filter((l) => !l.route?.trim()).length > 1) out.push(`${n.title} has more than one arrow without a route name.`)
+    }
+    if (n.kind === 'end' && links.length) out.push('End cannot have arrows out.')
+    if (n.kind === 'hook' && !n.disabled) { const p = hookProblem(n); if (p) out.push(`${n.title} ${p}`) }
+    if (n.kind === 'kb' && !(n.docs ?? []).length) out.push(`${n.title} has no documents yet.`)
+    if (n.kind === 'mcp' && !(n.url ?? '').startsWith('http')) out.push(`${n.title} has no server URL.`)
+    if (['skill', 'tool', 'mcp', 'kb', 'hook'].includes(n.kind) && (!n.parent || byId.get(n.parent)?.kind !== 'step')) out.push(`${n.title} is not attached to a step.`)
+  }
+  // Every step should be reachable from Start, and End reachable from Start.
+  if (start) {
+    const seen = new Set<string>([start.id])
+    const queue = [start.id]
+    while (queue.length) for (const l of byId.get(queue.shift()!)?.next ?? []) if (!seen.has(l.to) && ids.has(l.to)) { seen.add(l.to); queue.push(l.to) }
+    for (const n of nodes) if ((n.kind === 'step' || n.kind === 'router') && !seen.has(n.id)) out.push(`${n.title} cannot be reached from Start.`)
+    if (ends[0] && !seen.has(ends[0].id) && start.next?.length) out.push('End cannot be reached from Start.')
+  }
+  return out
+}
+
 export interface GEdge {
   id: string
   source: string
   target: string
-  kind: 'prompt' | 'task' | 'tool' | 'skill' | 'mcp' | 'kb' | 'hook'
+  kind: 'prompt' | 'task' | 'tool' | 'skill' | 'mcp' | 'kb' | 'hook' | 'flow'
   label: string
-  /** both: arrows at both ends; into-host: one arrow pointing at the agent (source is the agent); none: a plain line. */
-  arrows: 'both' | 'into-host' | 'none'
+  /** both: arrows at both ends; into-host: one arrow pointing at the agent (source is the agent); forward: one arrow at the target; none: a plain line. */
+  arrows: 'both' | 'into-host' | 'forward' | 'none'
 }
 
 /** The lines drawn between nodes. Most interactions are two-way, so most edges have arrows at both ends. */
@@ -79,6 +154,10 @@ export function edgesOf(nodes: GNode[]): GEdge[] {
   const user = nodes.find((n) => n.kind === 'user')
   const orch = nodes.find((n) => n.kind === 'orch')
   if (user && orch) out.push({ id: 'e-user', source: user.id, target: orch.id, kind: 'prompt', label: 'prompt ⇄ respond', arrows: 'both' })
+  const ids = new Set(nodes.map((n) => n.id))
+  for (const n of nodes) for (const l of n.next ?? []) {
+    if (ids.has(l.to)) out.push({ id: `f-${n.id}-${l.id}`, source: n.id, target: l.to, kind: 'flow', label: linkLabel(n, l), arrows: 'forward' })
+  }
   for (const n of nodes) {
     if (!n.parent) continue
     const e = (kind: GEdge['kind'], label: string, arrows: GEdge['arrows']) => out.push({ id: `e-${n.id}`, source: n.parent as string, target: n.id, kind, label, arrows })
@@ -95,8 +174,8 @@ export function edgesOf(nodes: GNode[]): GEdge[] {
 const HOOK_EDGE: Record<string, string> = { turn_start: 'checks messages', tool_call: 'checks tool calls', tool_result: 'checks tool results', output: 'checks the answer' }
 
 /** Which nodes took part in a turn, for highlighting on the canvas. Works from the recorded API calls. */
-export function usedNodeIds(nodes: GNode[], calls: import('../providers').CallRecord[], hookSteps: string[] = []): Set<string> {
-  const used = new Set<string>()
+export function usedNodeIds(nodes: GNode[], calls: import('../providers').CallRecord[], hookSteps: string[] = [], flowPath: string[] = []): Set<string> {
+  const used = new Set<string>(flowPath.filter((id) => nodes.some((n) => n.id === id)))
   // Rule and code hooks make no API call; the turn's step list says which ones ran.
   for (const id of hookSteps) { const h = id.split(':')[2]; if (h && nodes.some((n) => n.id === h)) used.add(h) }
   if (!calls.length) return used
@@ -143,6 +222,7 @@ export function freeSpot(nodes: GNode[], x: number, y: number): { x: number; y: 
  * each sub-agent has its own items stacked to its right, and the orchestrator and user are centred on the column.
  */
 export function tidy(nodes: GNode[]): GNode[] {
+  if (isWorkflow(nodes)) return tidyWorkflow(nodes)
   const pos = new Map<string, { x: number; y: number }>()
   const orch = nodes.find((n) => n.kind === 'orch')
   const user = nodes.find((n) => n.kind === 'user')
@@ -169,5 +249,43 @@ export function tidy(nodes: GNode[]): GNode[] {
   const oy = Math.max(top, Math.round((top + bottom) / 2 - NODE_H / 2))
   if (orch) pos.set(orch.id, { x: ORCH_X, y: oy })
   if (user) pos.set(user.id, { x: 40, y: oy })
+  return nodes.map((n) => ({ ...n, ...(pos.get(n.id) ?? {}) }))
+}
+
+/** Workflow layout: Start on the left, then one column per arrow distance from Start; End in the last column.
+ *  Nodes in the same column stack downwards, and a step's tools, skills and the like sit under it. */
+function tidyWorkflow(nodes: GNode[]): GNode[] {
+  const byId = new Map(nodes.map((n) => [n.id, n]))
+  const start = nodes.find((n) => n.kind === 'user')
+  const end = nodes.find((n) => n.kind === 'end')
+  const depth = new Map<string, number>()
+  const queue = start ? [start.id] : []
+  if (start) depth.set(start.id, 0)
+  while (queue.length) {
+    const id = queue.shift()!
+    for (const l of byId.get(id)?.next ?? []) {
+      if (depth.has(l.to) || !byId.has(l.to) || l.to === end?.id) continue
+      depth.set(l.to, depth.get(id)! + 1); queue.push(l.to)
+    }
+  }
+  let last = Math.max(0, ...depth.values())
+  for (const n of nodes) if ((n.kind === 'step' || n.kind === 'router') && !depth.has(n.id)) depth.set(n.id, ++last)
+  if (end) depth.set(end.id, last + 1)
+  const COL = NODE_W + 160
+  const Y = 120
+  const pos = new Map<string, { x: number; y: number }>()
+  const cursor = new Map<number, number>()
+  for (const n of nodes) {
+    const d = depth.get(n.id)
+    if (d === undefined) continue
+    const x = 40 + d * COL
+    let y = cursor.get(d) ?? Y
+    pos.set(n.id, { x, y })
+    y += NODE_H
+    const kids = nodes.filter((k) => k.parent === n.id)
+    kids.forEach((k, j) => pos.set(k.id, { x, y: y + 110 + j * (NODE_H + GAP) }))
+    if (kids.length) y += 110 + kids.length * (NODE_H + GAP) - GAP
+    cursor.set(d, y + 120)
+  }
   return nodes.map((n) => ({ ...n, ...(pos.get(n.id) ?? {}) }))
 }

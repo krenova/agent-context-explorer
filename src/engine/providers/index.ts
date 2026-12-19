@@ -32,7 +32,7 @@ export interface CallMeta {
   /** Messages in this run's history before its own first message. */
   historyLen: number
   /** What this call is for. Absent means an ordinary agent call. */
-  purpose?: 'hook_judge' | 'memory_summary'
+  purpose?: 'hook_judge' | 'memory_summary' | 'route'
   /** The hook node a judge call belongs to. */
   hookId?: string
   /** Names this call's first message when it is not a plain user message, e.g. a validation retry. */

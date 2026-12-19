@@ -7,17 +7,23 @@ export interface ArchNodeData extends Record<string, unknown> {
   used: boolean
   /** A turn is selected and this node did not take part in it. */
   dim: boolean
+  /** Workflows: the node is part of a workflow (arrows can be drawn from it). */
+  flow?: boolean
+  /** Workflows: when this node ran in the selected turn (1 = first), e.g. [2, 4] in a loop. */
+  order?: number[]
 }
 export type ArchFlowNode = Node<ArchNodeData, 'arch'>
 
 const HOOK_TYPE: Record<string, string> = { llm: 'LLM judge', rule: 'Rule', code: 'JavaScript' }
 const HOOK_WHEN: Record<string, string> = { turn_start: 'on each message', tool_call: 'before tool calls', tool_result: 'after tool results', output: 'on the answer' }
-const KIND_LABEL: Record<string, string> = { user: 'User', orch: 'Orchestrator', agent: 'Sub-agent', skill: 'Skill', tool: 'Tool', mcp: 'MCP server', kb: 'Knowledge base', hook: 'Hook' }
+const KIND_LABEL: Record<string, string> = { user: 'User', orch: 'Orchestrator', agent: 'Sub-agent', skill: 'Skill', tool: 'Tool', mcp: 'MCP server', kb: 'Knowledge base', hook: 'Hook', step: 'Step', router: 'Router', end: 'End' }
 
 function sub(n: GNode): string {
   if (n.kind === 'mcp') { try { return new URL(n.url ?? '').host } catch { return n.url || 'no URL yet' } }
   if (n.kind === 'tool') return n.builtin ?? ''
   if (n.kind === 'kb') return `${n.kbMode === 'inject' ? 'injected every turn' : 'searched as a tool'} · ${n.docs?.length ?? 0} doc${n.docs?.length === 1 ? '' : 's'}`
+  if (n.kind === 'router') return `${(n.next ?? []).filter((l) => l.route).length} routes · the model picks one`
+  if (n.kind === 'step') return `${n.input === 'all' ? 'gets the whole workflow' : 'gets the previous text'}${n.passOn === 'input' ? ' · passes it on (checks only)' : ''}`
   if (n.kind === 'hook') return `${n.disabled ? 'off · ' : ''}${HOOK_TYPE[n.hookType ?? 'llm']} · ${HOOK_WHEN[n.hookEvent ?? 'output']} · ${n.onFail ?? 'retry'}`
   return n.desc
 }
@@ -39,19 +45,28 @@ const KIND_PART: Partial<Record<GNode['kind'], PartId>> = { agent: 'agents', ski
 const SIDES = [[Position.Top, 't'], [Position.Bottom, 'b'], [Position.Left, 'l'], [Position.Right, 'r']] as const
 
 export function ArchNode({ data, selected }: NodeProps<ArchFlowNode>) {
-  const { node: n, used, dim } = data
-  const big = n.kind === 'orch' || n.kind === 'agent'
+  const { node: n, used, dim, flow, order } = data
+  const big = n.kind === 'orch' || n.kind === 'agent' || n.kind === 'step'
+  const label = n.kind === 'user' && flow ? 'Start' : KIND_LABEL[n.kind]
   return (
     <div
-      className={`relative w-[200px] rounded-xl border px-3 py-2 shadow-sm transition-opacity ${
+      className={`group relative w-[200px] rounded-xl border px-3 py-2 shadow-sm transition-opacity ${
         big ? 'border-zinc-900 bg-zinc-900 text-white dark:border-zinc-200 dark:bg-zinc-100 dark:text-zinc-900'
           : 'border-zinc-300 bg-white text-zinc-900 dark:border-zinc-700 dark:bg-zinc-900 dark:text-zinc-100'} ${
-        n.kind === 'skill' || n.kind === 'hook' ? 'border-dashed' : ''} ${selected ? 'ring-2 ring-indigo-500 ring-offset-2 ring-offset-transparent' : ''} ${dim ? 'opacity-40' : ''}`}
+        n.kind === 'skill' || n.kind === 'hook' || n.kind === 'router' ? 'border-dashed' : ''} ${n.kind === 'end' || (n.kind === 'user' && flow) ? 'rounded-3xl' : ''} ${selected ? 'ring-2 ring-indigo-500 ring-offset-2 ring-offset-transparent' : ''} ${dim ? 'opacity-40' : ''}`}
     >
-      {SIDES.map(([pos, id]) => <Handle key={id} id={id} type="source" position={pos} isConnectable={false} className="!h-1.5 !w-1.5 !border-0 !bg-transparent" />)}
+      {SIDES.map(([pos, id]) => (
+        <Handle key={id} id={id} type="source" position={pos} isConnectable={!!flow && (n.kind === 'user' || n.kind === 'step' || n.kind === 'router' || n.kind === 'end')}
+          className={flow && (n.kind === 'user' || n.kind === 'step' || n.kind === 'router' || n.kind === 'end') ? '!h-2.5 !w-2.5 !border-2 !border-white !bg-zinc-400 opacity-0 transition-opacity group-hover:opacity-100 dark:!border-zinc-900' : '!h-1.5 !w-1.5 !border-0 !bg-transparent'} />
+      ))}
+      {!!order?.length && (
+        <div className="absolute -top-3 -left-3 flex gap-1" title="When this ran in the selected turn">
+          {order.map((k) => <span key={k} className="grid h-6 min-w-6 place-items-center rounded-full bg-indigo-600 px-1 text-[11px] font-bold text-white shadow">{k}</span>)}
+        </div>
+      )}
       <div className="flex items-center justify-between gap-2">
         <span className={`flex items-center gap-1.5 text-[10px] font-bold uppercase tracking-[.1em] ${big ? 'text-zinc-400 dark:text-zinc-500' : 'text-zinc-500'}`}>
-          {KIND_PART[n.kind] && <PartDot part={KIND_PART[n.kind]!} className="h-1.5 w-1.5" />}{KIND_LABEL[n.kind]}
+          {KIND_PART[n.kind] && <PartDot part={KIND_PART[n.kind]!} className="h-1.5 w-1.5" />}{label}
         </span>
         {used && <span className="h-2 w-2 rounded-full bg-indigo-500" title="Used in the selected turn" />}
       </div>

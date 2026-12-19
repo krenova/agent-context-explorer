@@ -16,6 +16,7 @@ import { SessionsMenu } from './features/sessions/SessionsMenu'
 import { PRESETS as ARCH_PRESETS, type Preset } from './engine/samples/presets'
 import { replaySample } from './engine/samples/replay'
 import { tidy } from './engine/setup/derive'
+import { isWorkflow } from './engine/setup/types'
 import { useLibrary } from './features/sessions/useLibrary'
 import { Home } from './features/home/Home'
 import { Logo } from './shared/Logo'
@@ -144,7 +145,7 @@ export default function App() {
         <div className="flex min-h-0 min-w-0 flex-1 flex-col gap-3">
         {preset && <LessonNotes key={lib.activeId} preset={preset} example={!!lib.activeMeta?.example} onArchitecture={() => setTab('arch')} />}
         <ChatPanel turns={session.turns} busy={session.busy} pending={session.pending} onStop={session.stop} selected={open ? current?.id ?? null : null} ready={ready}
-          onSend={session.send} onSelect={select} />
+          onSend={session.send} onSelect={select} placeholder={isWorkflow(arch.nodes) ? 'Message the workflow' : undefined} />
         </div>
         {open && current && (wide
           ? (

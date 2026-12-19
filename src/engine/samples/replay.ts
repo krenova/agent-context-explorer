@@ -4,7 +4,8 @@
 import { runAgent } from '../agents/build'
 import { prepareHistory } from '../agents/memory'
 import type { CallRecord, Connection, Message } from '../providers'
-import { specFromGraph } from '../setup/derive'
+import { specFromGraph, workflowFromGraph } from '../setup/derive'
+import { runWorkflow } from '../agents/workflow'
 import type { GNode } from '../setup/types'
 import { applyLive, emptyLive } from '../tracing/live'
 import type { Turn } from '../tracing/model'
@@ -32,7 +33,8 @@ function toSse(reply: ScriptedReply): string {
 
 export async function replaySample(graph: GNode[], script: SampleScript): Promise<{ turns: Turn[]; history: Message[] }> {
   const spec = specFromGraph(graph)
-  if (!spec) throw new ScriptMismatch('The architecture has no orchestrator.')
+  const wf = spec ? null : workflowFromGraph(graph)
+  if (!spec && !wf) throw new ScriptMismatch('The architecture has no orchestrator and is not a workflow.')
   const conn: Connection = { protocol: 'openai-chat', baseUrl: SAMPLE_URL, apiKey: '', stream: true }
   const turns: Turn[] = []
   let history: Message[] = []
@@ -40,24 +42,34 @@ export async function replaySample(graph: GNode[], script: SampleScript): Promis
 
   for (const [ti, t] of script.turns.entries()) {
     let next = 0
-    const fetchImpl = (async () => {
+    const fetchImpl = (async (_url: string, init?: RequestInit) => {
       const body = t.replies[next++]
       if (!body) throw new ScriptMismatch(`Turn ${ti + 1} asked the model more often than the recording has replies.`)
+      // Calls that are not streamed (a router's choice, a judge) get the plain JSON reply.
+      const streamed = typeof init?.body === 'string' && /"stream"\s*:\s*true/.test(init.body)
+      if (!streamed) return new Response(JSON.stringify(body), { status: 200, headers: { 'content-type': 'application/json' } })
       return new Response(toSse(body), { status: 200, headers: { 'content-type': 'text/event-stream' } })
     }) as unknown as typeof fetch
     const calls: CallRecord[] = []
     const warnings: string[] = []
     let live = emptyLive()
     const ctx = { conn, model: SAMPLE_MODEL, fetchImpl }
-    const prep = await prepareHistory(history, spec.memory, ctx)
-    const historyLen = prep.messages.length
-    const r = await runAgent(spec, {
-      ...ctx, mcpPool: new Map(), taskMemory: new Map(), warnings,
-      onCall: (c) => calls.push(c), onEvent: (e) => { live = applyLive(live, e) },
-    }, { history: prep.messages, userText: t.user, memoryNote: prep.note })
+    const run = { ...ctx, mcpPool: new Map(), taskMemory: new Map(), warnings, onCall: (c: CallRecord) => calls.push(c), onEvent: (e: Parameters<typeof applyLive>[1]) => { live = applyLive(live, e) } }
+    let r: { output: string; stoppedBy: Turn['stoppedBy']; limitReason?: string }
+    let historyLen = history.length
+    if (wf) {
+      const w = await runWorkflow(wf, run, { userText: t.user, history })
+      if (w.stoppedBy === 'done') history = [...history, ...w.messages]
+      r = w
+    } else {
+      const prep = await prepareHistory(history, spec!.memory, ctx)
+      historyLen = prep.messages.length
+      const a = await runAgent(spec!, run, { history: prep.messages, userText: t.user, memoryNote: prep.note })
+      if (a.stoppedBy === 'done') history = [...history, ...a.messages.slice(historyLen)]
+      r = a
+    }
     if (next !== t.replies.length) throw new ScriptMismatch(`Turn ${ti + 1} used ${next} of its ${t.replies.length} recorded replies.`)
-    if (r.stoppedBy !== 'done') throw new ScriptMismatch(`Turn ${ti + 1} did not finish (${r.stoppedBy}).`)
-    history = [...history, ...r.messages.slice(historyLen)]
+    if (r.stoppedBy !== 'done') throw new ScriptMismatch(`Turn ${ti + 1} did not finish (${r.stoppedBy}${r.limitReason ? `: ${r.limitReason}` : ''}).`)
     const durationMs = 1200 + calls.length * 900
     clock += 60_000
     turns.push({

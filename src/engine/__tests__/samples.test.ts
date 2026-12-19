@@ -1,13 +1,14 @@
 import { describe, expect, it } from 'vitest'
 import { PRESETS, DEFAULT_PRESET, presetGraph } from '../samples/presets'
 import { replaySample, SAMPLE_URL } from '../samples/replay'
-import { specFromGraph, validate } from '../setup/derive'
+import { specFromGraph, validate, workflowFromGraph } from '../setup/derive'
+import { flowPathOf } from '../tracing/live'
 
 describe('built-in architectures', () => {
   it('are all valid and have lesson notes', () => {
     for (const p of PRESETS) {
       expect(validate(p.graph()), p.id).toEqual([])
-      expect(specFromGraph(p.graph()), p.id).toBeTruthy()
+      expect(specFromGraph(p.graph()) ?? workflowFromGraph(p.graph()), p.id).toBeTruthy()
       expect(p.lookFor.length, p.id).toBeGreaterThan(0)
     }
     expect(presetGraph('nope')).toEqual(presetGraph(DEFAULT_PRESET))
@@ -51,5 +52,31 @@ describe('built-in architectures', () => {
     const last = JSON.stringify(turns[0].calls[2].request.messages)
     expect(last).toContain('exactly two lines')
     expect(last).toContain('everything the model reads in one API call')
+  })
+  it('the workflow example loops until the critic approves, and passes the draft on', async () => {
+    const p = PRESETS.find((x) => x.id === 'workflow')!
+    const { turns, history } = await replaySample(p.graph(), p.sample!)
+    expect(flowPathOf(turns[0].steps)).toEqual(['P1', 'P2', 'P1', 'P2'])
+    expect(flowPathOf(turns[1].steps)).toEqual(['P1', 'P2'])
+    // The answer is the approved draft, not the critic's verdict.
+    expect(turns[0].output).toMatch(/^A context window is everything/)
+    // The writer's second call sees the whole workflow so far, feedback included.
+    const second = JSON.stringify(turns[0].calls[2].request.messages)
+    expect(second).toContain('Critic wrote')
+    expect(second).toContain('REVISE')
+    // The critic sees only the draft.
+    expect(JSON.stringify(turns[0].calls[1].request.messages)).not.toContain('User message')
+    // Turn 2: the writer sees turn 1 as history; the history holds only messages and final answers.
+    expect(JSON.stringify(turns[1].calls[0].request.messages)).toContain('everything the model can read at once')
+    expect(history).toHaveLength(4)
+  })
+  it('the router example makes one routing call and runs only the chosen step', async () => {
+    const p = PRESETS.find((x) => x.id === 'router')!
+    const { turns } = await replaySample(p.graph(), p.sample!)
+    expect(turns[0].calls[0].meta?.purpose).toBe('route')
+    expect(flowPathOf(turns[0].steps)).toEqual(['R1', 'P1'])
+    expect(flowPathOf(turns[1].steps)).toEqual(['R1', 'P2'])
+    expect(turns[0].output).toContain('36')
+    expect(turns[1].calls.map((c) => c.meta?.agentName)).toEqual(['Triage (router)', 'Writer'])
   })
 })

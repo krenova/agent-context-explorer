@@ -1,11 +1,12 @@
 import {
   Background, BackgroundVariant, ConnectionMode, Controls, MarkerType, ReactFlow, ReactFlowProvider, useReactFlow,
-  type Edge, type OnNodeDrag, type ReactFlowInstance,
+  type Connection, type Edge, type OnNodeDrag, type ReactFlowInstance,
 } from '@xyflow/react'
 import '@xyflow/react/dist/style.css'
 import { useEffect, useMemo, useState } from 'react'
 import { edgesOf, NODE_H, NODE_W, specFromGraph, usedNodeIds, validate } from '../../engine/setup/derive'
-import { HOST_KINDS, type GNode, type NodeKind } from '../../engine/setup/types'
+import { HOST_KINDS, isWorkflow, type GNode, type NodeKind } from '../../engine/setup/types'
+import { flowPathOf } from '../../engine/tracing/live'
 import type { Turn } from '../../engine/tracing/model'
 import type { ConnectionSettings } from '../connections/useConnection'
 import { useAccentHex } from '../settings/appearance'
@@ -45,12 +46,17 @@ function useDark() {
   return dark
 }
 
+const FLOW_PALETTE: { kind: NodeKind; label: string }[] = [
+  { kind: 'step', label: 'Step' }, { kind: 'router', label: 'Router' }, { kind: 'end', label: 'End' }, { kind: 'skill', label: 'Skill' }, { kind: 'tool', label: 'Tool' },
+  { kind: 'mcp', label: 'MCP server' }, { kind: 'kb', label: 'Knowledge base' }, { kind: 'hook', label: 'Hook' },
+]
+
 const PALETTE: { kind: NodeKind; label: string }[] = [
   { kind: 'agent', label: 'Sub-agent' }, { kind: 'skill', label: 'Skill' }, { kind: 'tool', label: 'Tool' }, { kind: 'mcp', label: 'MCP server' },
   { kind: 'kb', label: 'Knowledge base' }, { kind: 'hook', label: 'Hook' },
 ]
 
-const DASH: Record<string, string | undefined> = { prompt: undefined, task: undefined, tool: undefined, mcp: '2 4', skill: '6 4', kb: '1 4', hook: '8 3 2 3' }
+const DASH: Record<string, string | undefined> = { flow: undefined, prompt: undefined, task: undefined, tool: undefined, mcp: '2 4', skill: '6 4', kb: '1 4', hook: '8 3 2 3' }
 
 /** Which sides of the two nodes the line should leave from and arrive at. */
 function sides(a: GNode, b: GNode) {
@@ -65,29 +71,45 @@ function Canvas({ arch, turn }: { arch: Architecture; turn: Turn | null }) {
   const rf = useReactFlow<ArchFlowNode>()
   const dark = useDark()
   const accent = useAccentHex()
-  const used = useMemo(() => (turn ? usedNodeIds(nodes, turn.calls, (turn.steps ?? []).filter((st) => st.kind === 'hook').map((st) => st.id)) : new Set<string>()), [nodes, turn])
+  const flow = isWorkflow(nodes)
+  // Workflows: the nodes the selected turn went through, in order, from Start to End.
+  const path = useMemo(() => {
+    if (!turn || !flow) return [] as string[]
+    const start = nodes.find((n) => n.kind === 'user')?.id
+    const end = nodes.find((n) => n.kind === 'end')?.id
+    const mid = flowPathOf(turn.steps)
+    return [...(start ? [start] : []), ...mid, ...(end && turn.stoppedBy === 'done' && mid.length ? [end] : [])]
+  }, [turn, flow, nodes])
+  const hotPairs = useMemo(() => new Set(path.slice(1).map((id, i) => `${path[i]}>${id}`)), [path])
+  const used = useMemo(() => (turn ? usedNodeIds(nodes, turn.calls, (turn.steps ?? []).filter((st) => st.kind === 'hook').map((st) => st.id), path) : new Set<string>()), [nodes, turn, path])
 
-  const flowNodes: ArchFlowNode[] = useMemo(() => nodes.map((n) => ({
-    id: n.id, type: 'arch', position: { x: n.x, y: n.y }, selected: n.id === selectedId,
-    data: { node: n, used: used.has(n.id), dim: !!turn && !used.has(n.id) },
-  })), [nodes, selectedId, used, turn])
+  const flowNodes: ArchFlowNode[] = useMemo(() => nodes.map((n) => {
+    const order = path.flatMap((id, i) => (id === n.id && n.kind !== 'user' && n.kind !== 'end' ? [i] : []))
+    return {
+      id: n.id, type: 'arch', position: { x: n.x, y: n.y }, selected: n.id === selectedId,
+      data: { node: n, used: used.has(n.id), dim: !!turn && !used.has(n.id), flow, order },
+    }
+  }), [nodes, selectedId, used, turn, flow, path])
 
   const flowEdges: Edge[] = useMemo(() => edgesOf(nodes).map((e) => {
     const a = nodes.find((n) => n.id === e.source)!
     const b = nodes.find((n) => n.id === e.target)!
-    const sd = sides(a, b)
-    const hot = used.has(e.source) && used.has(e.target)
+    const back = e.kind === 'flow' && b.x < a.x - 20
+    // An arrow that goes back (a loop) arcs over the top, so it does not sit on the forward arrow.
+    const sd = back ? { s: 't', t: 't' } : sides(a, b)
+    const hot = e.kind === 'flow' ? hotPairs.has(`${e.source}>${e.target}`) : used.has(e.source) && used.has(e.target)
     const focus = selectedId === e.source || selectedId === e.target
     const color = hot ? accent : dark ? '#71717a' : '#a1a1aa'
     const marker = { type: MarkerType.ArrowClosed, color, width: 16, height: 16 }
     return {
       id: e.id, source: e.source, target: e.target, sourceHandle: sd.s, targetHandle: sd.t,
-      markerStart: e.arrows === 'none' ? undefined : marker, markerEnd: e.arrows === 'both' ? marker : undefined, label: focus || hot ? e.label : undefined, animated: hot,
+      markerStart: e.arrows === 'none' || e.arrows === 'forward' ? undefined : marker, markerEnd: e.arrows === 'both' || e.arrows === 'forward' ? marker : undefined,
+      label: focus || hot || (e.kind === 'flow' && e.label) ? e.label : undefined, animated: hot,
       style: { stroke: color, strokeWidth: hot ? 2 : 1.5, strokeDasharray: DASH[e.kind] },
       labelStyle: { fontSize: 11, fill: dark ? '#d4d4d8' : '#52525b' },
       labelBgStyle: { fill: dark ? '#18181b' : '#fafafa' },
     }
-  }), [nodes, used, selectedId, dark, accent])
+  }), [nodes, used, selectedId, dark, accent, hotPairs])
 
   /** The agent or orchestrator whose box contains this point, if any. */
   const hostAt = (x: number, y: number, except?: string) =>
@@ -117,7 +139,8 @@ function Canvas({ arch, turn }: { arch: Architecture; turn: Turn | null }) {
   return (
     <ReactFlow<ArchFlowNode>
       nodes={flowNodes} edges={flowEdges} nodeTypes={nodeTypes} className={dark ? 'dark' : 'light'}
-      connectionMode={ConnectionMode.Loose} nodesConnectable={false} elementsSelectable
+      connectionMode={ConnectionMode.Loose} nodesConnectable={flow} elementsSelectable
+      onConnect={(c: Connection) => { if (c.source && c.target) arch.link(c.source, c.target) }}
       onInit={(inst) => setTimeout(() => fitDiagram(inst, false), 80)}
       minZoom={0.3} maxZoom={1.8} deleteKeyCode={null} proOptions={{ hideAttribution: true }}
       onNodeClick={(_e, n) => setSelectedId(n.id)} onPaneClick={() => setSelectedId(null)}
@@ -133,15 +156,19 @@ function Canvas({ arch, turn }: { arch: Architecture; turn: Turn | null }) {
 function Toolbar({ arch, onConfig, config, canvasKey, refit, library }: { arch: Architecture; onConfig: () => void; config: boolean; canvasKey: number; refit: () => void; library?: React.ReactNode }) {
   void canvasKey
   const host = arch.nodes.find((n) => n.id === arch.selectedId && HOST_KINDS.includes(n.kind))
+  const flow = isWorkflow(arch.nodes)
+  const palette = flow ? FLOW_PALETTE.filter((p) => p.kind !== 'end' || !arch.nodes.some((n) => n.kind === 'end')) : PALETTE
   return (
     // On a phone the toolbar is one row that scrolls sideways.
     <div className="-mx-1 flex items-center gap-2 overflow-x-auto px-1 pb-1 md:mx-0 md:flex-wrap md:overflow-visible md:px-0 md:pb-0 [&>*]:shrink-0">
       {library}
       <span className="mx-1 h-5 w-px bg-zinc-200 dark:bg-zinc-700" />
       <span className="label mr-1 hidden md:inline">Add</span>
-      {PALETTE.map((p) => (
+      {palette.map((p) => (
         <button key={p.kind} className="btn-outline cursor-grab" draggable
-          title={`Click to add${host ? ` to ${host.title}` : ' to the orchestrator'}, or drag onto an agent`}
+          title={flow
+            ? (['step', 'router', 'end'].includes(p.kind) ? 'Click to add, then drag from the edge of one node to another to draw an arrow' : `Click to add${host ? ` to ${host.title}` : ' to the first step'}, or drag onto a step`)
+            : `Click to add${host ? ` to ${host.title}` : ' to the orchestrator'}, or drag onto an agent`}
           onDragStart={(e) => { e.dataTransfer.setData('application/ace-kind', p.kind); e.dataTransfer.effectAllowed = 'copy' }}
           onClick={() => { const id = arch.add(p.kind, arch.selectedId); if (id) arch.setSelectedId(id) }}>
           + {p.label}

@@ -14,9 +14,10 @@ interface Props {
   ready: boolean
   onSend: (text: string) => void
   onSelect: (id: number) => void
+  placeholder?: string
 }
 
-export function ChatPanel({ turns, busy, pending, onStop, selected, ready, onSend, onSelect }: Props) {
+export function ChatPanel({ turns, busy, pending, onStop, selected, ready, onSend, onSelect, placeholder }: Props) {
   const [text, setText] = useState('')
   const end = useRef<HTMLDivElement>(null)
   const scroller = useRef<HTMLDivElement>(null)
@@ -65,7 +66,7 @@ export function ChatPanel({ turns, busy, pending, onStop, selected, ready, onSen
         <div ref={end} />
       </div>
       <div className="flex gap-2 border-t border-zinc-100 p-3 dark:border-zinc-800">
-        <textarea className="field min-h-10 resize-none" rows={1} placeholder="Message the orchestrator" value={text}
+        <textarea className="field min-h-10 resize-none" rows={1} placeholder={placeholder ?? "Message the orchestrator"} value={text}
           onChange={(e) => setText(e.target.value)}
           onKeyDown={(e) => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); submit() } }} />
         <button className="btn shrink-0" disabled={busy || !ready || !text.trim()} onClick={submit}>Send</button>

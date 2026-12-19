@@ -108,6 +108,7 @@ export function summarize(call: CallRecord): string {
   if (call.error) return `failed: ${call.error.kind}`
   if (call.meta?.purpose === 'hook_judge') return `judge: ${(call.response?.parts ?? []).flatMap((p) => (p.type === 'text' ? [p.text] : [])).join('').slice(0, 60)}`
   if (call.meta?.purpose === 'memory_summary') return 'summary of earlier turns'
+  if (call.meta?.purpose === 'route') return `route: ${(call.response?.parts ?? []).flatMap((p) => (p.type === 'text' ? [p.text] : [])).join('').trim().slice(0, 40)}`
   const parts = call.response?.parts ?? []
   const tools = parts.filter((p): p is ToolCallPart => p.type === 'tool_call')
   if (tools.length) return `calls ${tools.map((t) => t.name).join(', ')}`
