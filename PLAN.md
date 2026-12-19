@@ -267,13 +267,14 @@ AppStep
 
 ## 8. Session file
 
-One JSON file, downloaded with **Save session** and opened with **Open session**:
+One JSON file, downloaded from the session list (the ↓ next to a session) and opened with **Open file**:
 
 ```json
 {
   "format": "agent-context-explorer-session",
   "version": 1,
   "savedAt": "2026-12-18T12:00:00Z",
+  "name": "Maths demo",
   "setup": [ { "id": "orch", "kind": "orch", "x": 400, "y": 260 } ],
   "connection": { "presetId": "openai", "protocol": "openai-chat", "baseUrl": "https://api.openai.com/v1", "model": "gpt-4.1" },
   "turns": [ ],
@@ -285,6 +286,7 @@ One JSON file, downloaded with **Save session** and opened with **Open session**
 - `turns` holds every API call exactly as recorded; `history` is the orchestrator's messages, so a conversation can carry on.
 - **Never saved:** API keys. The key is also scrubbed from the text if it ever appeared in a message. A test checks this.
 - **On open:** the file is checked in `session/io.ts` (`parseSession`); damaged or foreign files give a clear message. The setup, turns and history are restored; the user's own connection and key are left alone.
+- **Download all** writes every session into one file: `{"format": "agent-context-explorer-sessions", "version": 1, "savedAt": "…", "sessions": [ …session files… ]}`. **Open file** reads either kind (`parseSessions`) and adds the sessions next to the ones already there, so nothing is overwritten. Older files without a `name` still open.
 - **Setup only:** **Save setup** and **Open setup** (Architecture tab) use the same file with no turns.
 - **Samples:** not built yet. Sample sessions for no-key exploring are a possible later addition.
 
@@ -332,17 +334,44 @@ A gear at the top right opens Settings, a panel that slides in from the right, w
 - **Generation:** max tokens, thinking, effort, streaming and "Show thinking".
 - **Appearance:** theme (Light, Dark, or Auto, which follows the computer), accent colour (indigo, blue, teal, rose; chosen for contrast in light and dark), and text size.
 
-A status pill in the header shows the provider and model (green) or "No API key" (red) and opens the Connection section. Settings open by themselves on the first visit, when there is no key. The panel closes with Esc or a click outside, and keeps keyboard focus inside while open. Save and Open session stay in the header. The Connection tab is gone; the app has two tabs, Conversation and Architecture. All choices are saved on the device.
+A status pill in the header shows the provider and model (green) or "No API key" (red) and opens the Connection section. Settings open by themselves on the first visit, when there is no key. The panel closes with Esc or a click outside, and keeps keyboard focus inside while open. The session list (☰) sits next to it. The Connection tab is gone; the app has two tabs, Conversation and Architecture. All choices are saved on the device.
 
 Accent colours work by swapping the shades of the one colour family the app uses for highlights (`[data-accent]` in `index.css`), so every highlight follows the choice, including the canvas arrows.
+
+### Saved sessions (built)
+
+Every conversation is a **session**: its own copy of the architecture, its turns (with every API call) and
+the orchestrator's history. Sessions save themselves in the browser as you work, so a refresh or a closed
+tab loses nothing.
+
+- **Where:** the browser's database (IndexedDB, `ace-sessions`), in two stores: a small list entry and
+  the full session, so the list opens quickly (`features/sessions/idb.ts`). The logic is in
+  `engine/session/library.ts` (tested with an in-memory store).
+- **Never saved:** the API key. It stays where it was (this tab, or "Remember the key"), and it is
+  scrubbed from a session before it is stored or downloaded. A test checks this.
+- **Session list** (the ☰ button in the header): switch, **New** (empty conversation, same
+  architecture), **Duplicate** (same architecture and conversation, to change one thing and compare),
+  rename, download, delete, **Download all**, **Open file** and **Delete all**. The turn rail's
+  "New conversation" also starts a new session; the old one stays in the list. Sessions are named by
+  their first message until renamed.
+- **Several tabs:** each tab holds a lock on its open session (Web Locks API), so two tabs never write
+  to the same one. Another tab's session shows as "open in another tab" and cannot be opened or deleted
+  there. **Delete all** keeps sessions that are open in other tabs. A new tab opens the newest session
+  that is free, or starts a new one.
+- **Shared computers:** "Keep sessions on this device" (in the session list, on by default). Unticking
+  it deletes the saved sessions after a confirmation, and from then on sessions last only until the tab
+  closes. The choice applies to every tab.
+- **Saving:** about 0.6 s after the architecture or the conversation changes, and when the tab is
+  hidden. If the browser refuses (for example, storage is full), the list shows a message suggesting a
+  download.
 
 ### Responsive layout (built)
 
 The app works on phones, tablets, laptops and desktops (breakpoints: phone under 768 px, tablet under
 1280 px, desktop above).
 
-- Header: the title shortens, Save and Open session move into a "⋯" menu below 1024 px, and the status
-  pill shows only its dot on phones.
+- Header: the title shortens, the session button shows only its icon below 1024 px, and the status
+  pill shows only its dot on phones. The session list opens as a panel across the screen on phones.
 - Conversation: on desktop it is unchanged (chat, inspector beside it, turn rail). On phones and tablets
   the turns become a sideways strip of chips above the chat, and the inspector opens over the page
   (full screen on phones, a right drawer on tablets). Esc or Close shuts it.
@@ -374,7 +403,7 @@ The app works on phones, tablets, laptops and desktops (breakpoints: phone under
 | 2a | Architecture canvas and real agents | **Built.** The Architecture tab (React Flow) edits one graph, and the agents are built from it. Sub-agents are tools on their parent with fresh history; skills load on demand; MCP tools come from real servers (Star Wars is in the sample); each API call is tagged with its agent and nested under the call that started it in the inspector. Checked in a real browser with a mock provider. Still to do from milestone 2: memory, limits, retries, knowledge bases and hooks. |
 | 2 | Engine | **Built.** Memory strategies (everything, last N turns, token budget, summarise) for the orchestrator and remember-last-tasks for sub-agents; limits (API calls, tool calls, tokens); tool and MCP retries; knowledge bases (BM25, injected or as a search tool); LLM-judge hooks on the answer (retry, block, warn) or before tool calls. 55 tests with mocked responses. |
 | 3 | UI port | **Built.** Conversation, Architecture (with knowledge-base and hook nodes, and memory, limits and retries in the side panel) and Connection tabs, an inspector with a By API call and a Grouped by part view, and a text size control. Checked in a real browser with a mock provider, light and dark. |
-| 4 | Session files and samples | **Session files built** (Save and Open session, Save and Open setup). Sample sessions for no-key replay are not built. |
+| 4 | Session files and samples | **Built:** sessions saved in the browser with a session list, session files (one or all), Save and Open setup. Sample sessions for no-key replay are not built. |
 | 5 | Publish | **Live** on GitHub Pages. Still to do: a live check with real provider keys, and a 3 to 5 person trial before class. |
 
 ---

@@ -7,6 +7,7 @@ interface Props {
   /** Without a width the turns show as a row of chips that scrolls sideways (phones and tablets). */
   width?: number
   onSelect: (id: number) => void
+  /** Starts a new session; the current one stays in the list. */
   onReset: () => void
 }
 
@@ -28,7 +29,8 @@ export function TurnRail({ turns, selected, inspectorOpen, width, onSelect, onRe
           )
         })}
       </div>
-      <button className="btn-outline shrink-0 px-2.5 py-1.5 text-xs" disabled={!turns.length} onClick={onReset}>New</button>
+      <button className="btn-outline shrink-0 px-2.5 py-1.5 text-xs" disabled={!turns.length} onClick={onReset}
+        title="Start a new session with the same architecture. This one stays in the session list.">New</button>
     </div>
   )
   return (
@@ -48,7 +50,8 @@ export function TurnRail({ turns, selected, inspectorOpen, width, onSelect, onRe
           )
         })}
       </div>
-      <button className="btn-outline" disabled={!turns.length} onClick={onReset}>New conversation</button>
+      <button className="btn-outline" disabled={!turns.length} onClick={onReset}
+        title="Start a new session with the same architecture. This one stays in the session list.">New conversation</button>
     </aside>
   )
 }

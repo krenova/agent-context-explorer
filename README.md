@@ -25,8 +25,7 @@ npm run build      # production build in dist/
 Built: OpenAI and Anthropic formats (MiniMax and OpenRouter presets); an editable Architecture canvas
 that drives real agents, with sub-agents, skills, built-in tools, real MCP servers, knowledge bases and
 LLM-judge hooks; memory strategies, run limits and retries; a Conversation tab with turn buttons and a
-context inspector (by API call, or grouped by part); live progress while a turn runs (streamed thinking, a step list of tool calls, sub-agents and hooks, and the answer as it is written); answers rendered as Markdown with LaTeX maths and mermaid diagrams; Save and Open session as a JSON file (API keys are
-never included); a Settings panel (gear, top right) for the connection, generation settings and appearance (light, dark or auto, accent colour, text size); a responsive layout for phones, tablets and desktops. Tested with mocked providers. See `PLAN.md`.
+context inspector (by API call, or grouped by part); sessions that save themselves in the browser, with a session list to switch, duplicate, rename, delete or download one or all (API keys are never included); live progress while a turn runs (streamed thinking, a step list of tool calls, sub-agents and hooks, and the answer as it is written); answers rendered as Markdown with LaTeX maths and mermaid diagrams; a Settings panel (gear, top right) for the connection, generation settings and appearance (light, dark or auto, accent colour, text size); a responsive layout for phones, tablets and desktops. Tested with mocked providers. See `PLAN.md`.
 
 Not done yet: sample sessions that replay with no key, and a run against real provider keys.
 
@@ -36,6 +35,8 @@ Not done yet: sample sessions that replay with no key, and a run against real pr
 2. Do a 3 to 5 person trial first. Many students on one provider key or account can hit rate limits.
 3. Check that the model you plan to use works from a web page (some providers block browser calls).
 4. Tell students that "Remember the key" stores it in the browser; untick it on shared computers.
+5. Sessions (conversations and architectures) are kept in the browser too. On shared computers, untick
+   "Keep sessions on this device" in the session list, or use "Delete all" before leaving.
 
 ## Advice for students
 

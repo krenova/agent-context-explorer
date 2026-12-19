@@ -18,6 +18,8 @@ export interface SessionFile {
   format: typeof SESSION_FORMAT
   version: number
   savedAt: string
+  /** The name shown in the session list. Older files have none. */
+  name?: string
   /** The architecture: nodes, settings and canvas positions. */
   setup: GNode[]
   connection?: SavedConnection
@@ -25,6 +27,17 @@ export interface SessionFile {
   turns: Turn[]
   /** The orchestrator's message history, so the conversation can carry on. */
   history: Message[]
+}
+
+/** Several sessions in one file ("Download all"). */
+export const LIBRARY_FORMAT = 'agent-context-explorer-sessions'
+export const LIBRARY_VERSION = 1
+
+export interface LibraryFile {
+  format: typeof LIBRARY_FORMAT
+  version: number
+  savedAt: string
+  sessions: SessionFile[]
 }
 
 export class SessionError extends Error {}

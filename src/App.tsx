@@ -9,8 +9,8 @@ import { useAppearance } from './features/settings/appearance'
 import { SettingsPanel, type SettingsSection } from './features/settings/SettingsPanel'
 import { PRESETS } from './engine/providers'
 import { TurnRail } from './features/turns/TurnRail'
-import { buildSession, download, parseSession, sessionFileName } from './engine/session/io'
-import { OpenFile } from './shared/OpenFile'
+import { SessionsMenu } from './features/sessions/SessionsMenu'
+import { useLibrary } from './features/sessions/useLibrary'
 import { ResizeHandle } from './shared/ResizeHandle'
 import { usePanelWidth } from './shared/usePanelWidth'
 import { useBreakpoint } from './shared/useBreakpoint'
@@ -29,12 +29,20 @@ export default function App() {
   const session = useSession(conn.s, arch.nodes)
   const [selected, setSelected] = useState<number | null>(null)
   const [open, setOpen] = useState(false)
+  const lib = useLibrary({
+    secrets: [conn.s.apiKey],
+    current: () => ({ setup: arch.nodes, ...session.snapshot(), connection: { presetId: conn.s.presetId, protocol: conn.s.protocol, baseUrl: conn.s.baseUrl, model: conn.s.model } }),
+    onOpen: (s) => { arch.replace(s.setup); session.load(s.turns, s.history); setSelected(null); setOpen(false) },
+  })
+  // Save the open session shortly after the architecture or the conversation changes.
+  const { scheduleSave } = lib
+  useEffect(() => { scheduleSave() }, [arch.nodes, session.turns, scheduleSave])
+  const newSession = () => { void lib.create(arch.nodes) }
   const inspectorW = usePanelWidth('ace-w-inspector', 520, 320, 1000)
   const railW = usePanelWidth('ace-w-rail', 176, 130, 420)
 
   const bp = useBreakpoint()
   const wide = bp === 'desktop'
-  const [menu, setMenu] = useState(false)
   // On phones and tablets the inspector covers the chat, so Esc closes it.
   useEffect(() => {
     if (wide || !open) return
@@ -51,22 +59,6 @@ export default function App() {
     else { setSelected(id); setOpen(true) }
   }
 
-  const sessionButtons = (
-    <>
-      <button className="btn-outline text-left" title="Download the setup, the turns and every API call as a JSON file. Your API key is never included."
-        onClick={() => { const { turns, history } = session.snapshot(); download(sessionFileName('session'), buildSession({ setup: arch.nodes, turns, history, connection: { presetId: conn.s.presetId, protocol: conn.s.protocol, baseUrl: conn.s.baseUrl, model: conn.s.model } }, [conn.s.apiKey])) }}>
-        Save session
-      </button>
-      <OpenFile label="Open session" className="btn-outline text-left" onText={(t) => {
-        try {
-          const f = parseSession(t)
-          arch.replace(f.setup); session.load(f.turns, f.history)
-          setSelected(null); setOpen(false); setTab('chat')
-        } catch (e) { alert(e instanceof Error ? e.message : String(e)) }
-      }} />
-    </>
-  )
-
   return (
     <div className="mx-auto flex h-dvh max-w-[110rem] flex-col gap-3 px-3 py-3 sm:px-4 md:gap-4 md:px-6 md:py-6">
       <header className="flex flex-wrap items-center gap-x-3 gap-y-2 md:flex-nowrap">
@@ -75,7 +67,7 @@ export default function App() {
           <p className="hidden text-sm text-zinc-500 xl:block">See exactly what is sent to the model, API call by API call.</p>
         </div>
         <div className="flex shrink-0 items-center gap-2 md:order-last">
-          <div className="hidden items-center gap-2 lg:flex">{sessionButtons}</div>
+          <SessionsMenu lib={lib} busy={session.busy} onNew={newSession} />
           <button type="button" onClick={() => openSettings('connection')}
             title={ready ? 'Connection settings' : 'Add an API key to start'}
             className={`flex max-w-40 items-center gap-2 rounded-full border px-3 py-2.5 sm:py-1.5 text-sm font-medium sm:max-w-64 ${ready
@@ -84,15 +76,6 @@ export default function App() {
             <span className={`h-2 w-2 shrink-0 rounded-full ${ready ? 'bg-emerald-500' : 'bg-red-500'}`} />
             <span className="sr-only sm:not-sr-only sm:truncate">{ready ? `${PRESETS.find((p) => p.id === conn.s.presetId)?.label.replace(/ \(.*\)$/, '') ?? 'Custom'} · ${conn.s.model}` : 'No API key'}</span>
           </button>
-          <div className="relative lg:hidden">
-            <button type="button" className="btn-outline px-2.5" aria-label="More actions" aria-expanded={menu} aria-haspopup="menu" onClick={() => setMenu((m) => !m)}>⋯</button>
-            {menu && (
-              <>
-                <div className="fixed inset-0 z-30" onClick={() => setMenu(false)} aria-hidden />
-                <div role="menu" className="card absolute right-0 z-40 mt-2 grid w-48 gap-1 p-2" onClick={() => setMenu(false)}>{sessionButtons}</div>
-              </>
-            )}
-          </div>
           <button type="button" className="btn-outline px-2.5" aria-label="Settings" title="Settings" onClick={() => openSettings(section)}>
             <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
               <circle cx="12" cy="12" r="3" />
@@ -110,7 +93,7 @@ export default function App() {
 
       <div hidden={tab !== 'chat'} className={`min-h-0 flex-1 gap-3 md:gap-4 ${wide ? 'flex' : 'flex flex-col'}`}>
         {!wide && <TurnRail turns={session.turns} selected={current?.id ?? null} inspectorOpen={open}
-          onSelect={select} onReset={() => { session.reset(); setSelected(null); setOpen(false) }} />}
+          onSelect={select} onReset={newSession} />}
         <ChatPanel turns={session.turns} busy={session.busy} pending={session.pending} onStop={session.stop} selected={open ? current?.id ?? null : null} ready={ready}
           onSend={session.send} onSelect={select} />
         {open && current && (wide
@@ -133,7 +116,7 @@ export default function App() {
           <>
             <ResizeHandle label="Resize the turn list" width={railW.width} onResize={railW.setWidth} onReset={railW.reset} />
             <TurnRail turns={session.turns} selected={current?.id ?? null} inspectorOpen={open} width={railW.width}
-              onSelect={select} onReset={() => { session.reset(); setSelected(null); setOpen(false) }} />
+              onSelect={select} onReset={newSession} />
           </>
         )}
       </div>

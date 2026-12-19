@@ -25,4 +25,4 @@ dist-ssr
 
 # never commit keys or local session files
 .env*
-sessions/
+/sessions/
