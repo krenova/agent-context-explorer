@@ -282,6 +282,105 @@ export const PRESETS: Preset[] = [
     },
   },
   {
+    id: 'team', level: 'Level 7', name: 'Workflow with a team step',
+    summary: 'A fixed pipeline where one step is a small team: the Budget step delegates the sums to its own Maths agent. Steps save their results as variables that later steps use.',
+    lookFor: [
+      'The Planner saves its reply as {{plan}}. Open the Budget step’s first call: its message is a template with the plan filled in.',
+      'The Budget step works like a Level 4 orchestrator inside the workflow: it sees a tool called maths_agent, and the Maths agent’s calls nest under it with a fresh context.',
+      'The Writer receives a template that combines {{input}} (your message), {{plan}} and {{totals}}. It never sees the Maths agent’s working.',
+      'Compare with Level 4: there the model chose the order. Here the arrows fix it, and only one step is allowed to delegate.',
+    ],
+    graph: () => [
+      { id: 'user', kind: 'user', title: 'You', desc: 'Your message starts the workflow.', x: 40, y: 120, maxSteps: 6, next: [{ id: 'L1', to: 'P1' }] },
+      {
+        id: 'P1', kind: 'step', title: 'Planner', desc: 'Plans the trip.', x: 330, y: 120, input: 'last', passOn: 'output', sees: 'turn', saveAs: 'plan',
+        body: 'You plan school trips. Write a short day-by-day plan, then list every cost that needs working out, with the numbers. Do not do the sums.',
+        memory: { ...DEFAULT_MEMORY }, limits: { ...DEFAULT_LIMITS }, next: [{ id: 'L1', to: 'P2' }],
+      },
+      {
+        id: 'P2', kind: 'step', title: 'Budget', desc: 'Works out the costs with its team.', x: 620, y: 120, input: 'template', passOn: 'output', sees: 'turn', saveAs: 'totals',
+        inputTemplate: 'Work out the costs in this plan:\n\n{{plan}}',
+        body: 'You lead the budget. Delegate every calculation to the Maths agent in one task, then reply with each cost, the total and the cost per student.',
+        memory: { ...DEFAULT_MEMORY }, limits: { ...DEFAULT_LIMITS }, next: [{ id: 'L1', to: 'P3' }],
+      },
+      {
+        id: 'A1', kind: 'agent', title: 'Maths agent', desc: 'Delegate any calculation. Returns the numbers only.', parent: 'P2', x: 620, y: 300,
+        body: 'You are a maths agent. Use the calculator for every sum and reply with the results only.',
+        memory: { ...DEFAULT_MEMORY }, limits: { ...DEFAULT_LIMITS },
+      },
+      { id: 'T1', kind: 'tool', title: 'Calculator', desc: 'Arithmetic.', builtin: 'calculator', parent: 'A1', x: 680, y: 420 },
+      {
+        id: 'P3', kind: 'step', title: 'Writer', desc: 'Writes the note for parents.', x: 910, y: 120, input: 'template', passOn: 'output', sees: 'conversation',
+        inputTemplate: 'Request:\n{{input}}\n\nPlan:\n{{plan}}\n\nCosts:\n{{totals}}',
+        body: 'You write a short, friendly note for parents: the plan in three lines and the cost per student. Use Markdown.',
+        memory: { ...DEFAULT_MEMORY }, limits: { ...DEFAULT_LIMITS }, next: [{ id: 'L1', to: 'E1' }],
+      },
+      { id: 'E1', kind: 'end', title: 'End', desc: 'The answer you see.', x: 1200, y: 120 },
+    ],
+    sample: {
+      turns: [{
+        user: 'Plan a 3-day class trip for 20 students: coach hire $600 in total, hostel $35 per student per night for 2 nights, meals $15 per student per day.',
+        replies: [
+          say('Day 1: coach to the coast, check in, beach walk.\nDay 2: marine centre visit and rock-pool study.\nDay 3: museum in the morning, coach home.\n\nCosts to work out:\n- Coach: $600 in total\n- Hostel: 20 students × $35 × 2 nights\n- Meals: 20 students × $15 × 3 days',
+            'Plan three days, then list the costs without calculating.', usage(220, 110)),
+          call('call_1', 'maths_agent', { task: 'Work out 20*35*2 and 20*15*3. Then the total with 600 added, and that total divided by 20.' }, 'Hand all the sums to the Maths agent in one task.', usage(330, 45)),
+          call('call_2', 'calculator', { expression: '20*35*2' }, 'Hostel.', usage(180, 20)),
+          call('call_3', 'calculator', { expression: '20*15*3' }, 'Meals.', usage(210, 20)),
+          call('call_4', 'calculator', { expression: '600+1400+900' }, 'Total.', usage(240, 20)),
+          call('call_5', 'calculator', { expression: '2900/20' }, 'Per student.', usage(270, 20)),
+          say('Hostel 1400, meals 900, total 2900, per student 145.', 'All four results are in.', usage(300, 20)),
+          say('- Coach: $600\n- Hostel: $1,400\n- Meals: $900\n- **Total: $2,900**, which is **$145 per student**.', 'The Maths agent returned the numbers. Lay them out.', usage(420, 50)),
+          say('**Class trip to the coast, 3 days**\n\nDay 1 we travel by coach and walk the beach, day 2 is the marine centre and rock pools, and day 3 a museum visit before the coach home.\n\nThe cost is **$145 per student**, covering travel, two nights in a hostel and all meals.',
+            'Combine the request, the plan and the totals into a short note.', usage(520, 90)),
+        ],
+      }],
+    },
+  },
+  {
+    id: 'parallel', level: 'Level 8', name: 'Parallel branches',
+    summary: 'Two steps argue for and against at the same time. A Join waits for both and passes their answers on, labelled, to a Judge.',
+    lookFor: [
+      'The For and Against branches start at the same time and neither waits for the other. The inspector lists their calls in the order they finished.',
+      'Both branches receive the same text: your question. Neither sees what the other wrote.',
+      'The Join makes no API call. It labels each branch’s answer and saves them as {{views}}.',
+      'The Judge’s message is the combined text. Open it to see exactly how the two branches reach it.',
+    ],
+    graph: () => [
+      { id: 'user', kind: 'user', title: 'You', desc: 'Your message starts the workflow.', x: 40, y: 120, maxSteps: 6, next: [{ id: 'L1', to: 'F1' }] },
+      { id: 'F1', kind: 'fork', title: 'Parallel', desc: 'Runs every branch at the same time.', x: 330, y: 120, next: [{ id: 'L1', to: 'P1' }, { id: 'L2', to: 'P2' }] },
+      {
+        id: 'P1', kind: 'step', title: 'For', desc: 'Makes the case for.', x: 620, y: 0, input: 'last', passOn: 'output', sees: 'turn',
+        body: 'You argue FOR the proposal in the message. Give your three strongest points in one short paragraph.',
+        memory: { ...DEFAULT_MEMORY }, limits: { ...DEFAULT_LIMITS }, next: [{ id: 'L1', to: 'J1' }],
+      },
+      {
+        id: 'P2', kind: 'step', title: 'Against', desc: 'Makes the case against.', x: 620, y: 260, input: 'last', passOn: 'output', sees: 'turn',
+        body: 'You argue AGAINST the proposal in the message. Give your three strongest points in one short paragraph.',
+        memory: { ...DEFAULT_MEMORY }, limits: { ...DEFAULT_LIMITS }, next: [{ id: 'L1', to: 'J1' }],
+      },
+      { id: 'J1', kind: 'join', title: 'Join', desc: 'Waits for every branch and combines them.', x: 910, y: 120, saveAs: 'views', next: [{ id: 'L1', to: 'P3' }] },
+      {
+        id: 'P3', kind: 'step', title: 'Judge', desc: 'Weighs both sides.', x: 1200, y: 120, input: 'last', passOn: 'output', sees: 'conversation',
+        body: 'You are given two opposing views. Weigh them fairly and give a balanced recommendation in at most four sentences.',
+        memory: { ...DEFAULT_MEMORY }, limits: { ...DEFAULT_LIMITS }, next: [{ id: 'L1', to: 'E1' }],
+      },
+      { id: 'E1', kind: 'end', title: 'End', desc: 'The answer you see.', x: 1490, y: 120 },
+    ],
+    sample: {
+      turns: [{
+        user: 'Should students be allowed to use AI tutors for homework?',
+        replies: [
+          { ...say('AI tutors give every student patient, instant help at the moment they are stuck, which most homes cannot offer. They can explain the same idea five different ways without frustration. Used well, they free class time for discussion instead of re-teaching basics.',
+            'Strongest points for: access, patience, better use of class time.', usage(160, 70)), _for: 'argue FOR' },
+          { ...say('Homework exists to practise struggling with a problem, and an AI tutor makes it too easy to skip that struggle. Teachers lose sight of what students can do alone. Students without good devices or guidance fall further behind.',
+            'Strongest points against: less practice, hidden gaps, unequal access.', usage(160, 70)), _for: 'argue AGAINST' },
+          say('Both sides agree the tool is powerful; they differ on whether it replaces or supports practice. Allow AI tutors for explanations and feedback, but ask students to show their own working and do some homework without them. Schools should also make sure every student can get to the tool.',
+            'Weigh access and support against practice and fairness.', usage(420, 80)),
+        ],
+      }],
+    },
+  },
+  {
     id: 'mcp', level: 'Extra', name: 'MCP server',
     summary: 'Level 4 plus a Star Wars agent whose tools come from a public MCP server on the web.',
     lookFor: [

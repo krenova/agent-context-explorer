@@ -16,11 +16,11 @@ function load(): GNode[] {
 
 /** Older saved graphs lack the newer fields; fill them in so every node can be edited. */
 export function withDefaults(ns: GNode[]): GNode[] {
-  return ns.map((n) => (n.kind === 'orch' || n.kind === 'agent' || n.kind === 'step')
+  return ns.map((n) => HOST_KINDS.includes(n.kind)
     ? { ...n, memory: { ...DEFAULT_MEMORY, ...n.memory }, limits: { ...DEFAULT_LIMITS, ...n.limits } } : n)
 }
 
-const PREFIX: Record<NodeKind, string> = { user: 'U', orch: 'O', agent: 'A', skill: 'S', tool: 'T', mcp: 'M', kb: 'K', hook: 'H', step: 'P', router: 'R', end: 'E' }
+const PREFIX: Record<NodeKind, string> = { user: 'U', orch: 'O', agent: 'A', skill: 'S', tool: 'T', mcp: 'M', kb: 'K', hook: 'H', step: 'P', router: 'R', end: 'E', fork: 'F', join: 'J' }
 export const TOOL_LABELS: Record<string, string> = { calculator: 'Calculator', get_current_time: 'Clock' }
 
 function nextId(nodes: GNode[], kind: NodeKind) {
@@ -58,6 +58,8 @@ function defaults(kind: NodeKind, nodes: GNode[], id: string): Omit<GNode, 'x' |
       body: 'Decide which kind of request this is.', next: [],
     }
     case 'end': return { id, kind, title: 'End', desc: 'The answer you see.' }
+    case 'fork': return { id, kind, title: 'Parallel', desc: 'Runs every branch at the same time.', next: [] }
+    case 'join': return { id, kind, title: 'Join', desc: 'Waits for every branch and combines them.', next: [] }
     default: return { id, kind, title: kind, desc: '' }
   }
 }
@@ -96,8 +98,8 @@ export function useArchitecture() {
         return [...ns, { ...defaults(kind, ns, id), ...pos }]
       }
       if (isWorkflow(ns)) {
-        if (kind === 'agent') return ns
-        const host = ns.find((n) => n.id === hostId && n.kind === 'step') ?? ns.find((n) => n.kind === 'step')
+        // Leaves and sub-agents attach to the selected step or sub-agent, else to the first step.
+        const host = ns.find((n) => n.id === hostId && (n.kind === 'step' || n.kind === 'agent')) ?? ns.find((n) => n.kind === 'step')
         if (!host) return ns
         const id = nextId(ns, kind)
         created = id

@@ -1,6 +1,6 @@
 import { BUILTIN_TOOLS } from '../tools/registry'
 import { hookProblem, hookReady } from '../agents/rules'
-import { DEFAULT_LIMITS, DEFAULT_MAX_STEPS, DEFAULT_MEMORY, DEFAULT_RETRIES, DEFAULT_RULE, FORMAT_HINT, HOST_KINDS, isWorkflow, type AgentSpec, type FlowCond, type GNode, type HookSpec } from './types'
+import { DEFAULT_LIMITS, DEFAULT_MAX_STEPS, DEFAULT_MEMORY, DEFAULT_RETRIES, DEFAULT_RULE, FLOW_KINDS, FORMAT_HINT, HOST_KINDS, isWorkflow, VAR_NAME, type AgentSpec, type FlowCond, type GNode, type HookSpec } from './types'
 
 export const slug = (s: string) => s.toLowerCase().replace(/[^a-z0-9]+/g, '_').replace(/^_+|_+$/g, '') || 'agent'
 
@@ -66,7 +66,7 @@ export function workflowFromGraph(nodes: GNode[]): WorkflowSpec | null {
   const out: WorkflowSpec['nodes'] = {}
   for (const n of nodes) {
     if (n.kind === 'step') out[n.id] = { node: n, spec: hostSpec(nodes, n) }
-    else if (n.kind === 'router' || n.kind === 'user' || n.kind === 'end') out[n.id] = { node: n }
+    else if (n.kind === 'router' || n.kind === 'user' || n.kind === 'end' || n.kind === 'fork' || n.kind === 'join') out[n.id] = { node: n }
   }
   return { startId: start.id, endId: end.id, maxSteps: start.maxSteps || DEFAULT_MAX_STEPS, nodes: out }
 }
@@ -78,6 +78,7 @@ export const COND_LABEL: Record<FlowCond['check'], string> = {
 /** Short text for an arrow, e.g. 'if it contains "APPROVED"', 'route: maths' or 'otherwise'. */
 export function linkLabel(from: GNode, l: { when?: FlowCond; route?: string }): string {
   if (from.kind === 'router') return l.route ? `route: ${l.route}` : 'if no route fits'
+  if (from.kind === 'fork') return 'at the same time'
   if (!l.when) return (from.next ?? []).some((x) => x.when) ? 'otherwise' : ''
   const v = l.when.check === 'not_json' ? '' : l.when.check === 'matches' || l.when.check === 'no_match' ? ` /${l.when.value}/` : l.when.check === 'longer_than' ? ` ${l.when.value} chars` : ` "${l.when.value}"`
   return `if it ${COND_LABEL[l.when.check]}${v}`
@@ -108,7 +109,26 @@ function validateWorkflow(nodes: GNode[]): string[] {
   const byId = new Map(nodes.map((n) => [n.id, n]))
   const ends = nodes.filter((n) => n.kind === 'end')
   if (ends.length !== 1) out.push(ends.length === 0 ? 'The workflow has no End.' : 'The workflow has more than one End.')
-  if (nodes.some((n) => n.kind === 'orch' || n.kind === 'agent')) out.push('A workflow cannot also have an orchestrator or sub-agents. Use steps instead.')
+  if (nodes.some((n) => n.kind === 'orch')) out.push('A workflow cannot also have an orchestrator. Use a step, and give it sub-agents if it should delegate.')
+  // The step a node belongs to: its parent, or its parent's parent for a sub-agent's tools.
+  const stepOf = (n: GNode): GNode | undefined => {
+    let p = n.parent ? byId.get(n.parent) : undefined
+    for (let i = 0; p && p.kind === 'agent' && i < 20; i++) p = p.parent ? byId.get(p.parent) : undefined
+    return p?.kind === 'step' ? p : undefined
+  }
+  // A branch leads to a Join when following its arrows (not through End) reaches one.
+  const reachesJoin = (from: string): boolean => {
+    const seen = new Set<string>(); const q = [from]
+    while (q.length) {
+      const id = q.shift()!
+      const n = byId.get(id)
+      if (!n || seen.has(id) || n.kind === 'end') continue
+      if (n.kind === 'join') return true
+      seen.add(id); q.push(...(n.next ?? []).map((l) => l.to))
+    }
+    return false
+  }
+  const vars = new Set(['input', ...nodes.flatMap((n) => (n.saveAs?.trim() ? [n.saveAs.trim()] : []))])
   const start = nodes.find((n) => n.kind === 'user')
   if (!start?.next?.length) out.push('Start has no arrow to a first step. Drag from Start to a step, or add one in its panel.')
   for (const n of nodes) {
@@ -125,14 +145,25 @@ function validateWorkflow(nodes: GNode[]): string[] {
     if (n.kind === 'hook' && !n.disabled) { const p = hookProblem(n); if (p) out.push(`${n.title} ${p}`) }
     if (n.kind === 'kb' && !(n.docs ?? []).length) out.push(`${n.title} has no documents yet.`)
     if (n.kind === 'mcp' && !(n.url ?? '').startsWith('http')) out.push(`${n.title} has no server URL.`)
-    if (['skill', 'tool', 'mcp', 'kb', 'hook'].includes(n.kind) && (!n.parent || byId.get(n.parent)?.kind !== 'step')) out.push(`${n.title} is not attached to a step.`)
+    if (['skill', 'tool', 'mcp', 'kb', 'hook', 'agent'].includes(n.kind) && !stepOf(n)) out.push(`${n.title} is not attached to a step.`)
+    if (n.kind === 'agent' && !n.desc.trim()) out.push(`${n.title} has no description, so its step will not know when to use it.`)
+    if (n.kind === 'fork') {
+      if (links.length < 2) out.push(`${n.title} needs at least two arrows out: one for each branch.`)
+      if (links.some((l) => l.when)) out.push(`${n.title} runs every arrow, so its arrows cannot have conditions.`)
+      else if (links.length >= 2 && !links.every((l) => reachesJoin(l.to))) out.push(`Every branch from ${n.title} must lead to a Join.`)
+    }
+    if (n.kind === 'join' && links.length !== 1) out.push(`${n.title} needs one arrow out.`)
+    if (n.saveAs?.trim() && !VAR_NAME.test(n.saveAs.trim())) out.push(`${n.title}: "${n.saveAs}" is not a valid variable name. Use letters, digits and _.`)
+    for (const v of [n.body, n.inputTemplate].flatMap((t) => [...(t ?? '').matchAll(/\{\{\s*([A-Za-z_][A-Za-z0-9_]*)\s*\}\}/g)].map((m) => m[1]))) {
+      if (FLOW_KINDS.includes(n.kind) && !vars.has(v)) out.push(`${n.title} uses {{${v}}}, but no step saves a variable with that name.`)
+    }
   }
   // Every step should be reachable from Start, and End reachable from Start.
   if (start) {
     const seen = new Set<string>([start.id])
     const queue = [start.id]
     while (queue.length) for (const l of byId.get(queue.shift()!)?.next ?? []) if (!seen.has(l.to) && ids.has(l.to)) { seen.add(l.to); queue.push(l.to) }
-    for (const n of nodes) if ((n.kind === 'step' || n.kind === 'router') && !seen.has(n.id)) out.push(`${n.title} cannot be reached from Start.`)
+    for (const n of nodes) if (n.kind !== 'end' && n.kind !== 'user' && FLOW_KINDS.includes(n.kind) && !seen.has(n.id)) out.push(`${n.title} cannot be reached from Start.`)
     if (ends[0] && !seen.has(ends[0].id) && start.next?.length) out.push('End cannot be reached from Start.')
   }
   return out
@@ -268,8 +299,20 @@ function tidyWorkflow(nodes: GNode[]): GNode[] {
       depth.set(l.to, depth.get(id)! + 1); queue.push(l.to)
     }
   }
+  // Push a node right of everything that leads into it (so a Join sits after its longest branch),
+  // ignoring arrows that loop back.
+  const first = new Map(depth)
+  for (let pass = 0; pass < nodes.length; pass++) {
+    let moved = false
+    for (const n of nodes) for (const l of n.next ?? []) {
+      const a = depth.get(n.id), b = depth.get(l.to)
+      if (a === undefined || b === undefined || first.get(l.to)! < first.get(n.id)!) continue
+      if (b < a + 1) { depth.set(l.to, a + 1); moved = true }
+    }
+    if (!moved) break
+  }
   let last = Math.max(0, ...depth.values())
-  for (const n of nodes) if ((n.kind === 'step' || n.kind === 'router') && !depth.has(n.id)) depth.set(n.id, ++last)
+  for (const n of nodes) if (n.kind !== 'end' && n.kind !== 'user' && FLOW_KINDS.includes(n.kind) && !depth.has(n.id)) depth.set(n.id, ++last)
   if (end) depth.set(end.id, last + 1)
   const COL = NODE_W + 160
   const Y = 120
@@ -282,9 +325,13 @@ function tidyWorkflow(nodes: GNode[]): GNode[] {
     let y = cursor.get(d) ?? Y
     pos.set(n.id, { x, y })
     y += NODE_H
-    const kids = nodes.filter((k) => k.parent === n.id)
-    kids.forEach((k, j) => pos.set(k.id, { x, y: y + 110 + j * (NODE_H + GAP) }))
-    if (kids.length) y += 110 + kids.length * (NODE_H + GAP) - GAP
+    // Everything attached to the step, sub-agents' own tools included, in a column under it.
+    const under: { id: string; level: number }[] = []
+    const collect = (id: string, level: number) => { for (const k of nodes.filter((k) => k.parent === id)) { under.push({ id: k.id, level }); collect(k.id, level + 1) } }
+    collect(n.id, 0)
+    const step = NODE_H + GAP * 3
+    under.forEach((k, j) => pos.set(k.id, { x: x + k.level * 60, y: y + 110 + j * step }))
+    if (under.length) y += 110 + under.length * step - GAP * 3
     cursor.set(d, y + 120)
   }
   return nodes.map((n) => ({ ...n, ...(pos.get(n.id) ?? {}) }))

@@ -42,11 +42,18 @@ export async function replaySample(graph: GNode[], script: SampleScript): Promis
 
   for (const [ti, t] of script.turns.entries()) {
     let next = 0
+    const used = new Set<number>()
     const fetchImpl = (async (_url: string, init?: RequestInit) => {
-      const body = t.replies[next++]
+      // Replies are used in order. A reply with `_for` goes to the first request whose body contains that text,
+      // so branches that run at the same time each get their own reply whatever order they ask in.
+      const req = typeof init?.body === 'string' ? init.body : ''
+      const i = t.replies.findIndex((r, k) => !used.has(k) && (typeof r._for !== 'string' || req.includes(r._for)))
+      next++
+      if (i >= 0) used.add(i)
+      const body = i >= 0 ? t.replies[i] : undefined
       if (!body) throw new ScriptMismatch(`Turn ${ti + 1} asked the model more often than the recording has replies.`)
       // Calls that are not streamed (a router's choice, a judge) get the plain JSON reply.
-      const streamed = typeof init?.body === 'string' && /"stream"\s*:\s*true/.test(init.body)
+      const streamed = /"stream"\s*:\s*true/.test(req)
       if (!streamed) return new Response(JSON.stringify(body), { status: 200, headers: { 'content-type': 'application/json' } })
       return new Response(toSse(body), { status: 200, headers: { 'content-type': 'text/event-stream' } })
     }) as unknown as typeof fetch

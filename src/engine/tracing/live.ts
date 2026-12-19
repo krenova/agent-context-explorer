@@ -17,8 +17,10 @@ export type LiveEvent =
   | { type: 'hook_start'; runId: string; hookId: string; name: string; on: HookEvent; hookType?: HookType }
   | { type: 'hook_end'; runId: string; hookId: string; pass: boolean; reason: string; onFail: string; inject?: string; hookType?: HookType }
   | { type: 'memory'; agent: string; note: string }
-  | { type: 'flow_start'; runId: string; nodeId: string; name: string; kind: 'step' | 'router'; n: number }
+  | { type: 'flow_start'; runId: string; nodeId: string; name: string; kind: 'step' | 'router' | 'fork' | 'join'; n: number }
   | { type: 'flow_end'; runId: string; ok: boolean; result: string }
+
+const FLOW_TITLE = { step: 'Step', router: 'Router', fork: 'Parallel', join: 'Join' } as const
 
 export type StepKind = 'thinking' | 'note' | 'tool' | 'delegate' | 'hook' | 'memory' | 'error' | 'flow'
 
@@ -150,7 +152,7 @@ export function applyLive(s: LiveState, e: LiveEvent, now = Date.now()): LiveSta
     }
     case 'flow_start': {
       // A workflow step or router. Its own calls and tools appear nested under it.
-      add({ id: `flow:${e.nodeId}:${e.runId}`, kind: 'flow', agent: e.name, depth: 0, title: `${e.n} · ${e.kind === 'router' ? 'Router' : 'Step'}: ${e.name}`, detail: '' })
+      add({ id: `flow:${e.nodeId}:${e.runId}`, kind: 'flow', agent: e.name, depth: 0, title: `${e.kind === 'fork' || e.kind === 'join' ? '' : `${e.n} · `}${FLOW_TITLE[e.kind]}: ${e.name}`, detail: '' })
       return { ...s, steps, depthOf: { ...s.depthOf, [e.runId]: 0 }, agentOf: { ...s.agentOf, [e.runId]: e.name } }
     }
     case 'flow_end': {

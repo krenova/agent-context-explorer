@@ -79,4 +79,42 @@ describe('built-in architectures', () => {
     expect(turns[0].output).toContain('36')
     expect(turns[1].calls.map((c) => c.meta?.agentName)).toEqual(['Triage (router)', 'Writer'])
   })
+  it('the team example fills variables into templates and nests the sub-agent under its step', async () => {
+    const p = PRESETS.find((x) => x.id === 'team')!
+    expect(validate(p.graph())).toEqual([])
+    const { turns } = await replaySample(p.graph(), p.sample!)
+    const t = turns[0]
+    expect(flowPathOf(t.steps)).toEqual(['P1', 'P2', 'P3'])
+    // The Budget step's message is its template with {{plan}} filled in.
+    const budget = JSON.stringify(t.calls[1].request.messages)
+    expect(budget).toContain('Work out the costs in this plan')
+    expect(budget).toContain('rock-pool study')
+    expect(t.calls.map((c) => c.meta?.agentName)).toEqual(['Planner', 'Budget', 'Maths agent', 'Maths agent', 'Maths agent', 'Maths agent', 'Maths agent', 'Budget', 'Writer'])
+    // The Writer gets {{input}}, {{plan}} and {{totals}}, but none of the Maths agent's working.
+    const writer = JSON.stringify(t.calls.at(-1)!.request.messages)
+    expect(writer).toContain('hostel $35 per student')
+    expect(writer).toContain('$145 per student')
+    expect(writer).not.toContain('2900/20')
+    expect(writer).not.toContain('no value yet')
+    expect(t.output).toContain('$145 per student')
+  })
+
+  it('the parallel example runs both branches and joins them, labelled, for the judge', async () => {
+    const p = PRESETS.find((x) => x.id === 'parallel')!
+    expect(validate(p.graph())).toEqual([])
+    const { turns } = await replaySample(p.graph(), p.sample!)
+    const t = turns[0]
+    expect(new Set(flowPathOf(t.steps))).toEqual(new Set(['F1', 'P1', 'P2', 'J1', 'P3']))
+    expect(flowPathOf(t.steps).slice(-2)).toEqual(['J1', 'P3'])
+    // Both branches got your question, not each other's answers.
+    for (const name of ['For', 'Against']) {
+      const c = t.calls.find((x) => x.meta?.agentName === name)!
+      expect(JSON.stringify(c.request.messages)).toContain('AI tutors for homework')
+    }
+    const judge = JSON.stringify(t.calls.find((x) => x.meta?.agentName === 'Judge')!.request.messages)
+    expect(judge).toContain('For wrote')
+    expect(judge).toContain('Against wrote')
+    expect(judge).toContain('patient, instant help')
+    expect(judge).toContain('skip that struggle')
+  })
 })

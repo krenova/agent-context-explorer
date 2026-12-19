@@ -1,6 +1,8 @@
 // Workflows: the app, not the model, decides what runs next. Control moves along one-way arrows from
-// Start, through steps (each one a full agent with its own tools, skills, knowledge and hooks) and
-// routers (one small model call that picks a route), to End. Loops are allowed up to a step cap.
+// Start, through steps (each one a full agent with its own tools, skills, knowledge, hooks and sub-agents),
+// routers (one small model call that picks a route) and Parallel nodes (every branch runs at once until
+// a Join combines them), to End. Loops are allowed up to a step cap. Steps can save what they pass on
+// as a variable, and later instructions and input templates use it as {{name}}.
 import { callModel, type CallRecord, type Message } from '../providers'
 import type { WorkflowSpec } from '../setup/derive'
 import type { FlowLink, GNode } from '../setup/types'
@@ -9,7 +11,7 @@ import { runAgent, type RunContext } from './build'
 import { evalRule } from './rules'
 
 /** One thing that happened along the way, kept for the step list, the canvas path and the inspector. */
-export interface FlowVisit { nodeId: string; name: string; kind: 'step' | 'router'; output: string; via?: string }
+export interface FlowVisit { nodeId: string; name: string; kind: 'step' | 'router' | 'join'; output: string; via?: string }
 
 export interface WorkflowResult {
   output: string
@@ -20,6 +22,8 @@ export interface WorkflowResult {
   visits: FlowVisit[]
   /** What to add to the conversation history: your message and the final answer. */
   messages: Message[]
+  /** The workflow's variables at the end: input (your message) and every saveAs. */
+  vars: Record<string, string>
 }
 
 let flowCounter = 0
@@ -58,12 +62,24 @@ export function readRoute(node: GNode, reply: string): FlowLink | undefined {
     ?? links.find((l) => !l.route?.trim())
 }
 
-/** Text given to a step. With 'all' it sees the whole workflow so far, labelled by who wrote what. */
-function stepInput(node: GNode, userText: string, last: string, visits: FlowVisit[]): string {
-  if ((node.input ?? 'last') === 'last') return last
+/** Fills {{name}} with the workflow's variables. A name with no value yet is shown as such, so the gap is visible. */
+export function fillVars(t: string, vars: Record<string, string>): string {
+  return t.replace(/\{\{\s*([A-Za-z_][A-Za-z0-9_]*)\s*\}\}/g, (_, k: string) => (k in vars ? vars[k] : `(${k}: no value yet)`))
+}
+
+/** Text given to a step. 'all' gives the whole workflow so far, labelled by who wrote what; 'template' fills the step's template. */
+function stepInput(node: GNode, userText: string, last: string, visits: FlowVisit[], vars: Record<string, string>): string {
+  const mode = node.input ?? 'last'
+  if (mode === 'template') return fillVars(node.inputTemplate ?? '{{last}}', { ...vars, last })
+  if (mode === 'last') return last
   const lines = [`User message:\n${userText}`, ...visits.filter((v) => v.kind === 'step').map((v) => `${v.name} wrote:\n${v.output}`)]
   return lines.join('\n\n---\n\n')
 }
+
+type Walk =
+  | { at: 'end'; text: string }
+  | { at: 'join'; joinId: string; text: string; lastStep?: string }
+  | { at: 'stop'; stoppedBy: WorkflowResult['stoppedBy']; reason: string; text: string }
 
 export async function runWorkflow(
   wf: WorkflowSpec, ctx: RunContext,
@@ -72,63 +88,101 @@ export async function runWorkflow(
   const start = wf.nodes[wf.startId].node
   const path = [start.id]
   const visits: FlowVisit[] = []
-  let last = opts.userText
-  let link = pickLink(start, last)
+  const vars: Record<string, string> = { input: opts.userText }
   let count = 0
-  const done = (output: string, stoppedBy: WorkflowResult['stoppedBy'], limitReason?: string): WorkflowResult => ({
-    output, stoppedBy, limitReason, path, visits,
-    messages: stoppedBy === 'done' ? [{ role: 'user', parts: text(opts.userText) }, { role: 'assistant', parts: text(output) }] : [],
-  })
+  const title = (id?: string) => (id ? wf.nodes[id]?.node.title : undefined)
 
-  while (true) {
-    if (!link) {
-      const at = wf.nodes[path.at(-1)!]?.node
-      return done(last, 'error', `No arrow out of ${at?.title ?? 'a step'} fits, so the workflow stopped.`)
-    }
-    const entry = wf.nodes[link.to]
-    if (!entry) return done(last, 'error', 'An arrow points to something that no longer exists.')
-    const node = entry.node
-    path.push(node.id)
-    if (node.kind === 'end') return done(last, 'done')
-    if (++count > wf.maxSteps) return done(last, 'limit', `the workflow ran ${wf.maxSteps} steps (the most allowed per message)`)
-
-    const runId = `flow:${node.id}#${++flowCounter}`
-    ctx.onEvent?.({ type: 'flow_start', runId, nodeId: node.id, name: node.title, kind: node.kind === 'router' ? 'router' : 'step', n: count })
-
-    if (node.kind === 'router') {
-      const call: CallRecord = await callModel(ctx.conn, {
-        model: ctx.model, system: routerSystem(node), settings: ctx.settings,
-        messages: [{ role: 'user', parts: text(last) }],
-      }, { fetchImpl: ctx.fetchImpl, signal: ctx.signal })
-      call.meta = { agentId: node.id, agentName: `${node.title} (router)`, runId, historyLen: 0, purpose: 'route' }
-      ctx.onCall(call)
-      if (call.error) {
-        ctx.onEvent?.({ type: 'flow_end', runId, ok: false, result: call.error.message })
-        return done(last, 'error', `${node.title} failed: ${call.error.message}`)
+  /** Follows arrows from `link` until End, or, inside a parallel branch, until a Join. */
+  const walk = async (link: FlowLink | undefined, last: string, fromId: string, inBranch: boolean): Promise<Walk> => {
+    let lastStep: string | undefined
+    const stop = (stoppedBy: WorkflowResult['stoppedBy'], reason: string): Walk => ({ at: 'stop', stoppedBy, reason, text: last })
+    while (true) {
+      if (!link) return stop('error', `No arrow out of ${title(fromId) ?? 'a step'} fits, so the workflow stopped.`)
+      const entry = wf.nodes[link.to]
+      if (!entry) return stop('error', 'An arrow points to something that no longer exists.')
+      const node = entry.node
+      if (node.kind === 'join') {
+        if (inBranch) return { at: 'join', joinId: node.id, text: last, lastStep }
+        return stop('error', `${node.title} was reached without a Parallel node before it.`)
       }
-      const reply = call.response?.parts.flatMap((p) => (p.type === 'text' ? [p.text] : [])).join('') ?? ''
-      link = readRoute(node, reply)
-      const to = link ? wf.nodes[link.to]?.node.title : undefined
-      visits.push({ nodeId: node.id, name: node.title, kind: 'router', output: reply.trim(), via: link?.route })
-      ctx.onEvent?.({ type: 'flow_end', runId, ok: !!link, result: link ? `Chose ${link.route ? `"${link.route}"` : 'the default route'} → ${to}` : `No route matches "${reply.trim()}"` })
-      continue
-    }
+      path.push(node.id)
+      if (node.kind === 'end') return inBranch ? stop('error', `A parallel branch reached End before its Join.`) : { at: 'end', text: last }
+      if (node.kind !== 'fork' && ++count > wf.maxSteps) return stop('limit', `the workflow ran ${wf.maxSteps} steps (the most allowed per message)`)
+      fromId = node.id
 
-    // A step: a full agent run, nested under this step in the live view.
-    const spec = entry.spec!
-    const input = stepInput(node, opts.userText, last, visits)
-    const history = (node.sees ?? 'conversation') === 'conversation' ? opts.history : []
-    const r = await runAgent(spec, ctx, { history, userText: input, parent: { runId, toolCallId: 'step' } })
-    if (r.stoppedBy !== 'done') {
-      const why = r.stoppedBy === 'limit' ? (r.limitReason ?? 'a limit was reached') : (r.calls.at(-1)?.error?.message ?? 'it failed')
-      ctx.onEvent?.({ type: 'flow_end', runId, ok: false, result: why })
-      return r.stoppedBy === 'limit' ? done(last, 'limit', `${node.title} stopped because ${why}`) : done(last, 'error', `${node.title} failed: ${why}`)
+      const runId = `flow:${node.id}#${++flowCounter}`
+      const kind = node.kind === 'router' ? 'router' : node.kind === 'fork' ? 'fork' : 'step'
+      ctx.onEvent?.({ type: 'flow_start', runId, nodeId: node.id, name: node.title, kind, n: count })
+
+      if (node.kind === 'fork') {
+        // Every arrow out runs at the same time, each with the same text, until it reaches a Join.
+        const links = node.next ?? []
+        const ends = await Promise.all(links.map((l) => walk(l, last, node.id, true)))
+        const bad = ends.find((e) => e.at === 'stop')
+        if (bad && bad.at === 'stop') { ctx.onEvent?.({ type: 'flow_end', runId, ok: false, result: bad.reason }); return bad }
+        const joins = [...new Set(ends.map((e) => (e.at === 'join' ? e.joinId : '')))]
+        if (joins.length !== 1 || !joins[0]) { ctx.onEvent?.({ type: 'flow_end', runId, ok: false, result: 'The branches end at different places.' }); return stop('error', `The branches from ${node.title} must all end at the same Join.`) }
+        ctx.onEvent?.({ type: 'flow_end', runId, ok: true, result: `Ran ${links.length} branches at the same time → ${title(joins[0])}` })
+        const join = wf.nodes[joins[0]].node
+        path.push(join.id)
+        const combined = ends.map((e, i) => `${(e.at === 'join' && e.lastStep) || `Branch ${i + 1}`} wrote:\n${e.text}`).join('\n\n---\n\n')
+        const jr = `flow:${join.id}#${++flowCounter}`
+        ctx.onEvent?.({ type: 'flow_start', runId: jr, nodeId: join.id, name: join.title, kind: 'join', n: count })
+        if (join.saveAs?.trim()) vars[join.saveAs.trim()] = combined
+        link = pickLink(join, combined)
+        visits.push({ nodeId: join.id, name: join.title, kind: 'join', output: combined })
+        ctx.onEvent?.({ type: 'flow_end', runId: jr, ok: !!link, result: `Combined ${ends.length} branches${join.saveAs?.trim() ? ` and saved them as {{${join.saveAs.trim()}}}` : ''}${link ? ` → ${title(link.to)}` : ''}` })
+        last = combined
+        fromId = join.id
+        continue
+      }
+
+      if (node.kind === 'router') {
+        const call: CallRecord = await callModel(ctx.conn, {
+          model: ctx.model, system: routerSystem({ ...node, body: fillVars(node.body ?? '', { ...vars, last }) }), settings: ctx.settings,
+          messages: [{ role: 'user', parts: text(last) }],
+        }, { fetchImpl: ctx.fetchImpl, signal: ctx.signal })
+        call.meta = { agentId: node.id, agentName: `${node.title} (router)`, runId, historyLen: 0, purpose: 'route' }
+        ctx.onCall(call)
+        if (call.error) {
+          ctx.onEvent?.({ type: 'flow_end', runId, ok: false, result: call.error.message })
+          return stop('error', `${node.title} failed: ${call.error.message}`)
+        }
+        const reply = call.response?.parts.flatMap((p) => (p.type === 'text' ? [p.text] : [])).join('') ?? ''
+        link = readRoute(node, reply)
+        visits.push({ nodeId: node.id, name: node.title, kind: 'router', output: reply.trim(), via: link?.route })
+        ctx.onEvent?.({ type: 'flow_end', runId, ok: !!link, result: link ? `Chose ${link.route ? `"${link.route}"` : 'the default route'} → ${title(link.to)}` : `No route matches "${reply.trim()}"` })
+        continue
+      }
+
+      // A step: a full agent run (with its own sub-agents, if it has any), nested under this step in the live view.
+      const base = entry.spec!
+      const spec = /\{\{/.test(base.instructions) ? { ...base, instructions: fillVars(base.instructions, { ...vars, last }) } : base
+      const input = stepInput(node, opts.userText, last, visits, vars)
+      const history = (node.sees ?? 'conversation') === 'conversation' ? opts.history : []
+      const r = await runAgent(spec, ctx, { history, userText: input, parent: { runId, toolCallId: 'step' } })
+      if (r.stoppedBy !== 'done') {
+        const why = r.stoppedBy === 'limit' ? (r.limitReason ?? 'a limit was reached') : (r.calls.at(-1)?.error?.message ?? 'it failed')
+        ctx.onEvent?.({ type: 'flow_end', runId, ok: false, result: why })
+        return r.stoppedBy === 'limit' ? stop('limit', `${node.title} stopped because ${why}`) : stop('error', `${node.title} failed: ${why}`)
+      }
+      const passOn = (node.passOn ?? 'output') === 'input' ? last : r.output
+      const saved = node.saveAs?.trim()
+      if (saved) vars[saved] = passOn
+      link = pickLink(node, r.output)
+      visits.push({ nodeId: node.id, name: node.title, kind: 'step', output: r.output })
+      lastStep = node.title
+      const to = title(link?.to)
+      ctx.onEvent?.({ type: 'flow_end', runId, ok: true, result: `${r.output}${saved ? `\n\nSaved as {{${saved}}}` : ''}${to ? `\n\n→ ${to}${link?.when ? ' (condition held)' : ''}` : ''}` })
+      last = passOn
     }
-    const passOn = (node.passOn ?? 'output') === 'input' ? last : r.output
-    link = pickLink(node, r.output)
-    visits.push({ nodeId: node.id, name: node.title, kind: 'step', output: r.output })
-    const to = link ? wf.nodes[link.to]?.node.title : undefined
-    ctx.onEvent?.({ type: 'flow_end', runId, ok: true, result: `${r.output}${to ? `\n\n→ ${to}${link?.when ? ' (condition held)' : ''}` : ''}` })
-    last = passOn
+  }
+
+  const w = await walk(pickLink(start, opts.userText), opts.userText, start.id, false)
+  const output = w.text
+  const stoppedBy = w.at === 'stop' ? w.stoppedBy : 'done'
+  return {
+    output, stoppedBy, limitReason: w.at === 'stop' ? w.reason : undefined, path, visits, vars,
+    messages: stoppedBy === 'done' ? [{ role: 'user', parts: text(opts.userText) }, { role: 'assistant', parts: text(output) }] : [],
   }
 }

@@ -1,4 +1,4 @@
-import { DEFAULT_LIMITS, DEFAULT_MAX_STEPS, DEFAULT_RETRIES, DEFAULT_MEMORY, FLOW_KINDS, HOST_KINDS, LEAF_KINDS, isWorkflow, type FlowCond, type FlowLink, type GNode, type KbDoc, type LimitSettings, type MemorySettings } from '../../engine/setup/types'
+import { DEFAULT_LIMITS, DEFAULT_MAX_STEPS, DEFAULT_RETRIES, DEFAULT_MEMORY, FLOW_KINDS, HOST_KINDS, LEAF_KINDS, VAR_NAME, isWorkflow, type FlowCond, type FlowLink, type GNode, type KbDoc, type LimitSettings, type MemorySettings } from '../../engine/setup/types'
 import { COND_LABEL } from '../../engine/setup/derive'
 import { BUILTIN_TOOLS } from '../../engine/tools/registry'
 import { OpenFile } from '../../shared/OpenFile'
@@ -7,7 +7,7 @@ import { Field } from './Field'
 import { HookFields } from './HookFields'
 import type { ConnectionSettings } from '../connections/useConnection'
 
-const KIND_LABEL: Record<string, string> = { user: 'User', orch: 'Orchestrator', agent: 'Sub-agent', skill: 'Skill', tool: 'Tool', mcp: 'MCP server', kb: 'Knowledge base', hook: 'Hook', step: 'Step', router: 'Router', end: 'End' }
+const KIND_LABEL: Record<string, string> = { user: 'User', orch: 'Orchestrator', agent: 'Sub-agent', skill: 'Skill', tool: 'Tool', mcp: 'MCP server', kb: 'Knowledge base', hook: 'Hook', step: 'Step', router: 'Router', end: 'End', fork: 'Parallel', join: 'Join' }
 
 function Num({ value, min = 0, onChange }: { value: number; min?: number; onChange: (n: number) => void }) {
   return <input className="field" type="number" min={min} value={value} onChange={(e) => onChange(Math.max(min, parseInt(e.target.value, 10) || 0))} />
@@ -63,6 +63,20 @@ function MemoryLimits({ node, set }: { node: GNode; set: (p: Partial<GNode>) => 
   )
 }
 
+/** Variables a workflow can use: your message and every name a step or join saves to. */
+function varNames(nodes: GNode[]): string[] {
+  return ['input', ...new Set(nodes.flatMap((n) => (n.saveAs?.trim() ? [n.saveAs.trim()] : [])))]
+}
+
+function SaveAs({ node, set }: { node: GNode; set: (p: Partial<GNode>) => void }) {
+  const bad = !!node.saveAs?.trim() && !VAR_NAME.test(node.saveAs.trim())
+  return (
+    <Field label="Save as variable" hint={bad ? 'Use letters, digits and _ only.' : 'Optional. Keeps what this passes on, so a later step can use it as {{name}} in its instructions or template.'}>
+      <input className="field font-mono" placeholder="e.g. plan" value={node.saveAs ?? ''} onChange={(e) => set({ saveAs: e.target.value })} />
+    </Field>
+  )
+}
+
 /** The arrows out of a workflow node: where each goes and when it is taken (or, for a router, the route's name). */
 function Arrows({ node, nodes, set }: { node: GNode; nodes: GNode[]; set: (p: Partial<GNode>) => void }) {
   const links = node.next ?? []
@@ -70,6 +84,7 @@ function Arrows({ node, nodes, set }: { node: GNode; nodes: GNode[]; set: (p: Pa
   const put = (i: number, p: Partial<FlowLink>) => set({ next: links.map((l, j) => (j === i ? { ...l, ...p } : l)) })
   const move = (i: number, d: number) => { const a = [...links]; const [x] = a.splice(i, 1); a.splice(i + d, 0, x); set({ next: a }) }
   const router = node.kind === 'router'
+  const fork = node.kind === 'fork'
   const addLink = () => {
     const to = targets.find((t) => !links.some((l) => l.to === t.id)) ?? targets[0]
     if (!to) return
@@ -78,9 +93,10 @@ function Arrows({ node, nodes, set }: { node: GNode; nodes: GNode[]; set: (p: Pa
     set({ next: [...links, { id: `L${k}`, to: to.id, ...(router ? { route: `route_${k}`, routeDesc: '' } : {}) }] })
   }
   return (
-    <Section title={router ? `Routes (${links.length})` : `Arrows out (${links.length})`}>
+    <Section title={router ? `Routes (${links.length})` : fork ? `Branches (${links.length})` : `Arrows out (${links.length})`}>
       <p className="text-xs text-zinc-500">{router
         ? 'The router makes one API call: the model reads the text and replies with a route name. A route without a name is used when the reply matches none.'
+        : fork ? 'Every arrow is a branch. All branches start at the same time with the same text, and each must lead to a Join.'
         : 'Checked in order on what this step wrote: the first arrow whose condition holds is taken. An arrow with no condition is the default ("otherwise").'}
       </p>
       {links.map((l, i) => (
@@ -96,7 +112,7 @@ function Arrows({ node, nodes, set }: { node: GNode; nodes: GNode[]; set: (p: Pa
               <input className="field font-mono" aria-label="Route name" placeholder="route name, e.g. maths" value={l.route ?? ''} onChange={(e) => put(i, { route: e.target.value })} />
               <input className="field" aria-label="When to pick this route" placeholder="When to pick it (shown to the model)" value={l.routeDesc ?? ''} onChange={(e) => put(i, { routeDesc: e.target.value })} />
             </>
-          ) : (
+          ) : fork ? null : (
             <div className="flex flex-wrap items-center gap-2">
               <select className="field w-auto flex-1" aria-label="Condition" value={l.when?.check ?? 'always'}
                 onChange={(e) => put(i, { when: e.target.value === 'always' ? undefined : { value: '', ...l.when, check: e.target.value as FlowCond['check'] } })}>
@@ -116,7 +132,7 @@ function Arrows({ node, nodes, set }: { node: GNode; nodes: GNode[]; set: (p: Pa
           </div>
         </div>
       ))}
-      <button className="btn-outline" disabled={!targets.length} onClick={addLink}>{router ? '+ Add route' : '+ Add arrow'}</button>
+      <button className="btn-outline" disabled={!targets.length} onClick={addLink}>{router ? '+ Add route' : fork ? '+ Add branch' : '+ Add arrow'}</button>
       <p className="text-xs text-zinc-500">Or drag from the edge of this node to another node on the canvas.</p>
     </Section>
   )
@@ -145,7 +161,7 @@ function Docs({ node, set }: { node: GNode; set: (p: Partial<GNode>) => void }) 
 export function NodePanel({ arch, node, conn }: { arch: Architecture; node: GNode; conn?: ConnectionSettings }) {
   const { update, remove, nodes } = arch
   const set = (patch: Partial<GNode>) => update(node.id, patch)
-  const hosts = nodes.filter((n) => HOST_KINDS.includes(n.kind) && n.id !== node.id)
+  const hosts = nodes.filter((n) => HOST_KINDS.includes(n.kind) && n.id !== node.id && (node.kind !== 'agent' || n.kind !== 'orch'))
   const isHost = HOST_KINDS.includes(node.kind)
   const fixed = node.kind === 'user' || node.kind === 'orch'
   const flow = isWorkflow(nodes)
@@ -166,6 +182,8 @@ export function NodePanel({ arch, node, conn }: { arch: Architecture; node: GNod
           </Field>
         </>
       )}
+      {node.kind === 'fork' && <p className="text-sm text-zinc-500">Parallel: every arrow out starts at the same time, each with the same text. Watch the inspector: the branches' API calls overlap. A Join waits for all of them.</p>}
+      {node.kind === 'join' && <p className="text-sm text-zinc-500">Join: waits until every branch has arrived, then passes on what they wrote, labelled by the last step of each branch.</p>}
       {node.kind === 'end' && <p className="text-sm text-zinc-500">End: whatever arrives here is the answer you see in the chat. It is also what is kept in the conversation history for the next message.</p>}
 
       {node.kind !== 'user' && (
@@ -175,19 +193,19 @@ export function NodePanel({ arch, node, conn }: { arch: Architecture; node: GNod
       )}
 
       {node.kind === 'agent' && (
-        <Field label="Description the orchestrator sees" hint="This becomes the tool description. It decides when the orchestrator delegates.">
+        <Field label={flow ? 'Description its step sees' : 'Description the orchestrator sees'} hint={`This becomes the tool description. It decides when the ${flow ? 'step' : 'orchestrator'} delegates.`}>
           <textarea className="field min-h-16" value={node.desc} onChange={(e) => set({ desc: e.target.value })} />
         </Field>
       )}
 
       {node.kind === 'router' && (
-        <Field label="Instructions for the router" hint="Sent with the list of routes. The model replies with one route name.">
+        <Field label="Instructions for the router" hint="Sent with the list of routes. The model replies with one route name. {{name}} inserts a variable.">
           <textarea className="field min-h-20" value={node.body ?? ''} onChange={(e) => set({ body: e.target.value })} />
         </Field>
       )}
 
       {isHost && (
-        <Field label="System instructions">
+        <Field label="System instructions" hint={node.kind === 'step' ? `{{name}} inserts a variable: ${varNames(nodes).map((v) => `{{${v}}}`).join(', ')}.` : undefined}>
           <textarea className="field min-h-32" value={node.body ?? ''} onChange={(e) => set({ body: e.target.value })} />
         </Field>
       )}
@@ -204,11 +222,17 @@ export function NodePanel({ arch, node, conn }: { arch: Architecture; node: GNod
       {node.kind === 'step' && (
         <Section title="What goes in and out">
           <Field label="It receives" hint="The whole workflow means your message plus everything earlier steps wrote in this turn, labelled by step.">
-            <select className="field" value={node.input ?? 'last'} onChange={(e) => set({ input: e.target.value as 'last' | 'all' })}>
+            <select className="field" value={node.input ?? 'last'} onChange={(e) => set({ input: e.target.value as 'last' | 'all' | 'template', ...(e.target.value === 'template' && !node.inputTemplate ? { inputTemplate: 'Your message:\n{{input}}\n\nThe previous step wrote:\n{{last}}' } : {}) })}>
               <option value="last">What the previous step passed on</option>
               <option value="all">The whole workflow so far</option>
+              <option value="template">A template with variables</option>
             </select>
           </Field>
+          {node.input === 'template' && (
+            <Field label="Template" hint={`Becomes the step's message. Variables: ${['last', ...varNames(nodes)].map((v) => `{{${v}}}`).join(', ')}. {{last}} is what the previous step passed on.`}>
+              <textarea className="field min-h-24 font-mono text-xs" value={node.inputTemplate ?? ''} onChange={(e) => set({ inputTemplate: e.target.value })} />
+            </Field>
+          )}
           <Field label="It passes on" hint="A checker or gate can pass on what it received, so its verdict only decides the arrow.">
             <select className="field" value={node.passOn ?? 'output'} onChange={(e) => set({ passOn: e.target.value as 'output' | 'input' })}>
               <option value="output">Its own answer</option>
@@ -221,12 +245,14 @@ export function NodePanel({ arch, node, conn }: { arch: Architecture; node: GNod
               <option value="turn">Sees only this turn</option>
             </select>
           </Field>
+          <SaveAs node={node} set={set} />
         </Section>
       )}
+      {node.kind === 'join' && <SaveAs node={node} set={set} />}
 
       {isHost && <MemoryLimits node={node} set={set} />}
 
-      {(node.kind === 'step' || node.kind === 'router' || (node.kind === 'user' && flow)) && <Arrows node={node} nodes={nodes} set={set} />}
+      {(node.kind === 'step' || node.kind === 'router' || node.kind === 'fork' || node.kind === 'join' || (node.kind === 'user' && flow)) && <Arrows node={node} nodes={nodes} set={set} />}
 
       {node.kind === 'skill' && (
         <>
@@ -279,7 +305,7 @@ export function NodePanel({ arch, node, conn }: { arch: Architecture; node: GNod
 
       {node.kind === 'hook' && <HookFields node={node} set={set} conn={conn} />}
 
-      {LEAF_KINDS.includes(node.kind) && (
+      {(LEAF_KINDS.includes(node.kind) || (node.kind === 'agent' && flow)) && (
         <Field label="Belongs to" hint="Or drag the node onto another agent on the canvas.">
           <select className="field" value={node.parent ?? ''} onChange={(e) => set({ parent: e.target.value })}>
             {hosts.map((h) => <option key={h.id} value={h.id}>{h.title}</option>)}

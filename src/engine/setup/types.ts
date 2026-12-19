@@ -1,10 +1,11 @@
 // The architecture the user draws on the canvas. This graph is the single source of truth:
 // the canvas edits it, and the agents are built from it.
 
-export type NodeKind = 'user' | 'orch' | 'agent' | 'skill' | 'tool' | 'mcp' | 'kb' | 'hook' | 'step' | 'router' | 'end'
+export type NodeKind = 'user' | 'orch' | 'agent' | 'skill' | 'tool' | 'mcp' | 'kb' | 'hook' | 'step' | 'router' | 'end' | 'fork' | 'join'
 
-/** Workflow nodes. An architecture is either an orchestrator with sub-agents, or a workflow of these. */
-export const FLOW_KINDS: NodeKind[] = ['step', 'router', 'end']
+/** Workflow nodes. An architecture is either an orchestrator with sub-agents, or a workflow of these
+ *  (and a workflow step can have sub-agents of its own). fork: runs every arrow out at the same time; join: waits for them. */
+export const FLOW_KINDS: NodeKind[] = ['step', 'router', 'end', 'fork', 'join']
 
 /** When a workflow arrow is taken, judged on the text the step passes on. No condition: always (the default arrow). */
 export interface FlowCond {
@@ -26,7 +27,9 @@ export interface FlowLink {
 }
 
 /** A workflow is any graph with an End node or a step. */
-export const isWorkflow = (nodes: { kind: NodeKind }[]) => nodes.some((n) => n.kind === 'end' || n.kind === 'step' || n.kind === 'router')
+export const isWorkflow = (nodes: { kind: NodeKind }[]) => nodes.some((n) => n.kind !== 'user' && FLOW_KINDS.includes(n.kind))
+/** Variable names: letters, digits and underscores. `input` is always your message. */
+export const VAR_NAME = /^[A-Za-z_][A-Za-z0-9_]*$/
 export const DEFAULT_MAX_STEPS = 10
 
 export type MemoryStrategy = 'all' | 'last_n' | 'summarise' | 'token_budget'
@@ -123,7 +126,11 @@ export interface GNode {
   /** Workflow nodes (the user node is the Start): the arrows out, checked in order. */
   next?: FlowLink[]
   /** Steps: what the step receives. last: what the previous step passed on. all: the whole workflow so far. */
-  input?: 'last' | 'all'
+  input?: 'last' | 'all' | 'template'
+  /** Steps with input 'template': the text the step receives, with {{name}} filled from the workflow's variables. */
+  inputTemplate?: string
+  /** Steps and joins: also keep what they pass on in a variable with this name, for {{name}} later on. */
+  saveAs?: string
   /** Steps: what the step passes on. output: its answer. input: what it received (it only checks or routes). */
   passOn?: 'output' | 'input'
   /** Steps: whether the step sees earlier turns of the conversation (your messages and the final answers). */

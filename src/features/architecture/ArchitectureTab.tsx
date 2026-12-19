@@ -5,7 +5,7 @@ import {
 import '@xyflow/react/dist/style.css'
 import { useEffect, useMemo, useState } from 'react'
 import { edgesOf, NODE_H, NODE_W, specFromGraph, usedNodeIds, validate } from '../../engine/setup/derive'
-import { HOST_KINDS, isWorkflow, type GNode, type NodeKind } from '../../engine/setup/types'
+import { FLOW_KINDS, HOST_KINDS, isWorkflow, type GNode, type NodeKind } from '../../engine/setup/types'
 import { flowPathOf } from '../../engine/tracing/live'
 import type { Turn } from '../../engine/tracing/model'
 import type { ConnectionSettings } from '../connections/useConnection'
@@ -47,8 +47,9 @@ function useDark() {
 }
 
 const FLOW_PALETTE: { kind: NodeKind; label: string }[] = [
-  { kind: 'step', label: 'Step' }, { kind: 'router', label: 'Router' }, { kind: 'end', label: 'End' }, { kind: 'skill', label: 'Skill' }, { kind: 'tool', label: 'Tool' },
-  { kind: 'mcp', label: 'MCP server' }, { kind: 'kb', label: 'Knowledge base' }, { kind: 'hook', label: 'Hook' },
+  { kind: 'step', label: 'Step' }, { kind: 'router', label: 'Router' }, { kind: 'fork', label: 'Parallel' }, { kind: 'join', label: 'Join' }, { kind: 'end', label: 'End' },
+  { kind: 'agent', label: 'Sub-agent' }, { kind: 'skill', label: 'Skill' }, { kind: 'tool', label: 'Tool' },
+  { kind: 'mcp', label: 'MCP' }, { kind: 'kb', label: 'Knowledge' }, { kind: 'hook', label: 'Hook' },
 ]
 
 const PALETTE: { kind: NodeKind; label: string }[] = [
@@ -80,7 +81,19 @@ function Canvas({ arch, turn }: { arch: Architecture; turn: Turn | null }) {
     const mid = flowPathOf(turn.steps)
     return [...(start ? [start] : []), ...mid, ...(end && turn.stoppedBy === 'done' && mid.length ? [end] : [])]
   }, [turn, flow, nodes])
-  const hotPairs = useMemo(() => new Set(path.slice(1).map((id, i) => `${path[i]}>${id}`)), [path])
+  // Arrows the turn took: from each node to the next one in the path. Parallel branches interleave, so also
+  // every arrow out of a Parallel node to a branch that ran, and every arrow into a Join from a step that ran first.
+  const hotPairs = useMemo(() => {
+    const hot = new Set(path.slice(1).map((id, i) => `${path[i]}>${id}`))
+    const kind = new Map(nodes.map((n) => [n.id, n.kind]))
+    path.forEach((id, i) => {
+      for (const l of nodes.find((n) => n.id === id)?.next ?? []) {
+        const j = path.indexOf(l.to, i + 1)
+        if (j > i && (kind.get(id) === 'fork' || kind.get(l.to) === 'join')) hot.add(`${id}>${l.to}`)
+      }
+    })
+    return hot
+  }, [path, nodes])
   const used = useMemo(() => (turn ? usedNodeIds(nodes, turn.calls, (turn.steps ?? []).filter((st) => st.kind === 'hook').map((st) => st.id), path) : new Set<string>()), [nodes, turn, path])
 
   const flowNodes: ArchFlowNode[] = useMemo(() => nodes.map((n) => {
@@ -167,7 +180,7 @@ function Toolbar({ arch, onConfig, config, canvasKey, refit, library }: { arch: 
       {palette.map((p) => (
         <button key={p.kind} className="btn-outline cursor-grab" draggable
           title={flow
-            ? (['step', 'router', 'end'].includes(p.kind) ? 'Click to add, then drag from the edge of one node to another to draw an arrow' : `Click to add${host ? ` to ${host.title}` : ' to the first step'}, or drag onto a step`)
+            ? (FLOW_KINDS.includes(p.kind) ? 'Click to add, then drag from the edge of one node to another to draw an arrow' : `Click to add${host ? ` to ${host.title}` : ' to the first step'}, or drag onto a step or sub-agent`)
             : `Click to add${host ? ` to ${host.title}` : ' to the orchestrator'}, or drag onto an agent`}
           onDragStart={(e) => { e.dataTransfer.setData('application/ace-kind', p.kind); e.dataTransfer.effectAllowed = 'copy' }}
           onClick={() => { const id = arch.add(p.kind, arch.selectedId); if (id) arch.setSelectedId(id) }}>
