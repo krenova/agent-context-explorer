@@ -14,7 +14,7 @@ const SENT: Part[] = [
   { id: 'tools', name: 'Tool definitions', field: 'tools', bar: 70, what: 'The menu of tools the model may call, each with a name, a description and the arguments it takes. The model only sees descriptions, never the code.', from: 'Every tool, MCP server, skill, knowledge base and sub-agent attached to this agent.', tryIt: 'Attach a second tool and watch the definitions grow, and the token count with them.' },
   { id: 'memory', name: 'Conversation history', field: 'messages[0–n]', bar: 95, what: 'Earlier turns, replayed every time. The model has no memory: this is its memory.', from: 'Earlier turns, trimmed by the memory setting (everything, the last few turns, a token budget, or a summary).', tryIt: 'Set memory to the last 2 turns and see older messages disappear from the next call.' },
   { id: 'knowledge', name: 'Knowledge passages', field: 'messages[n]', bar: 40, what: 'Passages from your documents that match the message, added before the model answers.', from: 'A knowledge base set to be injected into every message. In tool mode the agent searches instead.', tryIt: 'Open the Level 3 example and find the passages the agent searched for.' },
-  { id: 'user', name: 'Your message', field: 'messages[last]', bar: 20, what: 'What you typed, or the task an orchestrator gave a sub-agent.', from: 'The chat box, or the task text a parent agent writes when it delegates.', tryIt: 'Ask a maths question and find the task the orchestrator wrote for the Maths agent.' },
+  { id: 'user', name: 'Your message', field: 'messages[last]', bar: 20, what: 'What you typed, the task an orchestrator gave a sub-agent, or the text a workflow step was handed.', from: 'The chat box, the task text a parent agent writes when it delegates, or the previous step (or a template) in a workflow.', tryIt: 'Ask a maths question and find the task the orchestrator wrote for the Maths agent.' },
 ]
 const BACK: Part = { id: 'response', name: 'Response', field: 'choices / content', bar: 28, what: 'Thinking (if shown), then either an answer or a tool call. A tool call makes the app run the tool and send the model another request.', from: 'The provider. The inspector shows the raw response, rebuilt from the stream.', tryIt: 'Find a turn with several calls and follow how each response becomes the next request.' }
 
@@ -152,7 +152,7 @@ export function Home({ onOpenApp, onExample, onUse, onSettings }: {
 
         <section className="mx-auto max-w-[70rem] px-4 pt-14 sm:px-6 md:pt-16">
           <h2 className="mb-2 font-display text-3xl font-bold md:text-[34px]">Start simple, then build up</h2>
-          <p className="mb-6 max-w-[44rem] text-[17px] text-zinc-600 dark:text-zinc-400">Built-in architectures, each adding one idea. Levels 1 to 4 come with a recorded example you can inspect without an API key.</p>
+          <p className="mb-6 max-w-[44rem] text-[17px] text-zinc-600 dark:text-zinc-400">Built-in architectures, each adding one idea. Levels 1 to 4 build up one agent; Levels 5 to 8 are workflows, where the app follows arrows between steps. Every level comes with a recorded example you can inspect without an API key.</p>
           <div className="grid grid-cols-[repeat(auto-fit,minmax(190px,1fr))] gap-3">
             {PRESETS.map((p) => (
               <div key={p.id} className="card flex flex-col gap-1.5 p-[18px]">
