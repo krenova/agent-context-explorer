@@ -64,7 +64,8 @@ function ByPart({ turn, openIds, toggle }: { turn: Turn; openIds: Set<string>; t
   )
 }
 
-export function Inspector({ turn, width, onClose }: { turn: Turn; width: number; onClose: () => void }) {
+/** `width` sets a fixed width beside the chat; without it the inspector fills its container (a drawer on smaller screens). */
+export function Inspector({ turn, width, onClose }: { turn: Turn; width?: number; onClose: () => void }) {
   const [callIdx, setCallIdx] = useState(0)
   const [view, setView] = useState<'call' | 'part'>('call')
   const [openIds, setOpenIds] = useState<Set<string>>(new Set())
@@ -77,7 +78,7 @@ export function Inspector({ turn, width, onClose }: { turn: Turn; width: number;
   const raw = call ? rawViews(call) : []
 
   return (
-    <section className="card flex min-h-0 shrink-0 flex-col" style={{ width }}>
+    <section className={`card flex min-h-0 shrink-0 flex-col ${width ? '' : 'h-full w-full rounded-none sm:rounded-2xl'}`} style={width ? { width } : undefined}>
       <div className="flex items-center justify-between border-b border-zinc-100 px-4 py-3 dark:border-zinc-800">
         <div>
           <div className="label">Context inspector</div>

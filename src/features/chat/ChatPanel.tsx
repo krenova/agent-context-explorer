@@ -30,8 +30,8 @@ export function ChatPanel({ turns, busy, pending, onStop, selected, ready, onSen
   }
 
   return (
-    <section className="card flex min-h-0 min-w-72 flex-1 flex-col">
-      <div ref={scroller} className="flex-1 space-y-4 overflow-y-auto p-5"
+    <section className="card flex min-h-0 min-w-0 flex-1 flex-col md:min-w-72">
+      <div ref={scroller} className="flex-1 space-y-4 overflow-y-auto p-3 sm:p-5"
         onScroll={(e) => { const el = e.currentTarget; stick.current = el.scrollHeight - el.scrollTop - el.clientHeight < 60 }}>
         {turns.length === 0 && !pending && (
           <p className="text-sm text-zinc-500">
@@ -43,13 +43,13 @@ export function ChatPanel({ turns, busy, pending, onStop, selected, ready, onSen
         {turns.map((t) => (
           <div key={t.id} className="space-y-2">
             <div className="flex justify-end">
-              <div className="max-w-[80%] whitespace-pre-wrap rounded-2xl rounded-br-md bg-zinc-900 px-4 py-2 text-sm text-white dark:bg-zinc-100 dark:text-zinc-900">{t.user}</div>
+              <div className="max-w-[90%] sm:max-w-[80%] whitespace-pre-wrap rounded-2xl rounded-br-md bg-zinc-900 px-4 py-2 text-sm text-white dark:bg-zinc-100 dark:text-zinc-900">{t.user}</div>
             </div>
             {t.steps && t.steps.length > 0 && <DoneSteps steps={t.steps} durationMs={t.durationMs} />}
             <div className="flex">
               {/* A div, not a button: the answer can contain links, diagrams and text to copy. */}
               <div onClick={(e) => { if (!window.getSelection()?.toString() && !(e.target as HTMLElement).closest('a,button')) onSelect(t.id) }}
-                className={`max-w-[85%] ${/```mermaid|\n\|.*\|/.test(t.output) ? 'w-[85%]' : ''} cursor-pointer rounded-2xl rounded-bl-md border px-4 py-2 text-left text-sm ${
+                className={`max-w-full sm:max-w-[85%] ${/```mermaid|\n\|.*\|/.test(t.output) ? 'w-full sm:w-[85%]' : ''} cursor-pointer rounded-2xl rounded-bl-md border px-4 py-2 text-left text-sm ${
                   selected === t.id ? 'border-indigo-500 bg-indigo-50 dark:bg-indigo-950/40' : 'border-zinc-200 bg-zinc-50 dark:border-zinc-800 dark:bg-zinc-900'}`}>
                 {t.output ? <Markdown text={t.output} /> : <span className="text-zinc-500">(no text answer)</span>}
                 {t.error && <div className="mt-1 text-xs text-red-600 dark:text-red-400">{t.error}</div>}
@@ -81,9 +81,9 @@ function Live({ pending, onStop }: { pending: Pending; onStop: () => void }) {
   return (
     <div className="space-y-2" aria-live="polite">
       <div className="flex justify-end">
-        <div className="max-w-[80%] whitespace-pre-wrap rounded-2xl rounded-br-md bg-zinc-900 px-4 py-2 text-sm text-white dark:bg-zinc-100 dark:text-zinc-900">{pending.user}</div>
+        <div className="max-w-[90%] sm:max-w-[80%] whitespace-pre-wrap rounded-2xl rounded-br-md bg-zinc-900 px-4 py-2 text-sm text-white dark:bg-zinc-100 dark:text-zinc-900">{pending.user}</div>
       </div>
-      <div className="max-w-[85%] space-y-2">
+      <div className="max-w-full sm:max-w-[85%] space-y-2">
         <div className="flex items-center gap-2 text-[13px]">
           <span className="relative flex h-2.5 w-2.5"><span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-indigo-400 opacity-60" /><span className="relative inline-flex h-2.5 w-2.5 rounded-full bg-indigo-500" /></span>
           <span className="ace-shimmer font-medium">{liveStatus(live)}</span>

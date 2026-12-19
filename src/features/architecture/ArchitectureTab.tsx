@@ -12,6 +12,7 @@ import { OpenFile } from '../../shared/OpenFile'
 import { useAccentHex } from '../settings/appearance'
 import { ResizeHandle } from '../../shared/ResizeHandle'
 import { usePanelWidth } from '../../shared/usePanelWidth'
+import { useBreakpoint } from '../../shared/useBreakpoint'
 import { ArchNode, type ArchFlowNode } from './ArchNode'
 import { NodePanel } from './NodePanel'
 import type { Architecture } from './useArchitecture'
@@ -134,8 +135,9 @@ function Toolbar({ arch, onConfig, config, canvasKey, refit }: { arch: Architect
   void canvasKey
   const host = arch.nodes.find((n) => n.id === arch.selectedId && HOST_KINDS.includes(n.kind))
   return (
-    <div className="flex flex-wrap items-center gap-2">
-      <span className="label mr-1">Add</span>
+    // On a phone the toolbar is one row that scrolls sideways.
+    <div className="-mx-1 flex items-center gap-2 overflow-x-auto px-1 pb-1 md:mx-0 md:flex-wrap md:overflow-visible md:px-0 md:pb-0 [&>*]:shrink-0">
+      <span className="label mr-1 hidden md:inline">Add</span>
       {PALETTE.map((p) => (
         <button key={p.kind} className="btn-outline cursor-grab" draggable
           title={`Click to add${host ? ` to ${host.title}` : ' to the orchestrator'}, or drag onto an agent`}
@@ -165,12 +167,23 @@ function Inner({ arch, turn, onClearTurn }: { arch: Architecture; turn: Turn | n
   const problems = useMemo(() => validate(arch.nodes), [arch.nodes])
   const spec = useMemo(() => specFromGraph(arch.nodes), [arch.nodes])
   const refit = () => setTimeout(() => fitDiagram(rf), 80)
+  const bp = useBreakpoint()
+  const closePanel = () => { setConfig(false); arch.setSelectedId(null) }
+  const panelBody = config
+    ? (
+      <div className="grid gap-3 p-4">
+        <div className="label">Config (what the agents are built from)</div>
+        <pre className="code max-h-none">{JSON.stringify(spec, null, 2)}</pre>
+        <button className="btn-outline" onClick={() => navigator.clipboard.writeText(JSON.stringify(spec, null, 2))}>Copy</button>
+      </div>
+    )
+    : selected && <NodePanel key={selected.id} arch={arch} node={selected} />
 
   return (
     <div className="flex h-full min-h-0 flex-col gap-3">
       <Toolbar arch={arch} config={config} onConfig={() => setConfig((c) => !c)} canvasKey={0} refit={refit} />
       {turn && (
-        <div className="flex items-center gap-3 rounded-lg border border-indigo-200 bg-indigo-50 px-3 py-1.5 text-xs text-indigo-900 dark:border-indigo-900 dark:bg-indigo-950/40 dark:text-indigo-200">
+        <div className="flex flex-wrap items-center gap-x-3 gap-y-1 rounded-lg border border-indigo-200 bg-indigo-50 px-3 py-1.5 text-xs text-indigo-900 dark:border-indigo-900 dark:bg-indigo-950/40 dark:text-indigo-200">
           <span className="h-2 w-2 rounded-full bg-indigo-500" />
           <span>Highlighting the parts used in turn {turn.n}. Unselect the turn in the Conversation tab, or clear it here.</span>
           <button className="ml-auto rounded-md px-2 py-0.5 font-semibold hover:bg-indigo-100 dark:hover:bg-indigo-900/60" onClick={onClearTurn}>Clear highlight</button>
@@ -183,21 +196,24 @@ function Inner({ arch, turn, onClearTurn }: { arch: Architecture; turn: Turn | n
       )}
       <div className="flex min-h-0 flex-1 gap-4">
         <div className="card min-w-0 flex-1 overflow-hidden"><Canvas arch={arch} turn={turn} /></div>
-        {(selected || config) && (
+        {(selected || config) && bp === 'desktop' && (
           <>
             <ResizeHandle label="Resize the edit panel" width={panel.width} onResize={panel.setWidth} onReset={panel.reset} />
-            <aside className="card shrink-0 overflow-y-auto" style={{ width: panel.width }}>
-              {config
-                ? (
-                  <div className="grid gap-3 p-4">
-                    <div className="label">Config (what the agents are built from)</div>
-                    <pre className="code max-h-none">{JSON.stringify(spec, null, 2)}</pre>
-                    <button className="btn-outline" onClick={() => navigator.clipboard.writeText(JSON.stringify(spec, null, 2))}>Copy</button>
-                  </div>
-                )
-                : selected && <NodePanel key={selected.id} arch={arch} node={selected} />}
-            </aside>
+            <aside className="card shrink-0 overflow-y-auto" style={{ width: panel.width }}>{panelBody}</aside>
           </>
+        )}
+        {(selected || config) && bp !== 'desktop' && (
+          // Phones: a sheet from the bottom. Tablets: a drawer from the right. The canvas stays visible behind it.
+          <div className={`fixed z-40 flex flex-col border-zinc-200 bg-white shadow-2xl dark:border-zinc-800 dark:bg-zinc-900 ${bp === 'phone'
+            ? 'inset-x-0 bottom-0 max-h-[75dvh] rounded-t-2xl border-t'
+            : 'inset-y-0 right-0 w-[min(440px,92vw)] border-l'}`} role="dialog" aria-label={config ? 'Config' : 'Edit node'}>
+            <div className="flex items-center justify-between border-b border-zinc-100 px-4 py-2 dark:border-zinc-800">
+              {bp === 'phone' && <span className="absolute left-1/2 top-1.5 h-1 w-10 -translate-x-1/2 rounded-full bg-zinc-300 dark:bg-zinc-700" aria-hidden />}
+              <span className="label">{config ? 'Config' : 'Edit'}</span>
+              <button className="btn-outline px-3 py-1" onClick={closePanel}>Done</button>
+            </div>
+            <div className="min-h-0 flex-1 overflow-y-auto">{panelBody}</div>
+          </div>
         )}
       </div>
     </div>

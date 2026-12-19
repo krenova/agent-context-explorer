@@ -336,6 +336,21 @@ A status pill in the header shows the provider and model (green) or "No API key"
 
 Accent colours work by swapping the shades of the one colour family the app uses for highlights (`[data-accent]` in `index.css`), so every highlight follows the choice, including the canvas arrows.
 
+### Responsive layout (built)
+
+The app works on phones, tablets, laptops and desktops (breakpoints: phone under 768 px, tablet under
+1280 px, desktop above).
+
+- Header: the title shortens, Save and Open session move into a "⋯" menu below 1024 px, and the status
+  pill shows only its dot on phones.
+- Conversation: on desktop it is unchanged (chat, inspector beside it, turn rail). On phones and tablets
+  the turns become a sideways strip of chips above the chat, and the inspector opens over the page
+  (full screen on phones, a right drawer on tablets). Esc or Close shuts it.
+- Architecture: the toolbar scrolls sideways on phones. The Edit and Config panel is a bottom sheet on
+  phones and a right drawer on tablets, with a Done button. The canvas can be pinch-zoomed; on a phone
+  the full diagram is small at first.
+- Settings: the side panel fills the screen on phones.
+
 ---
 
 ## 10. Deployment
