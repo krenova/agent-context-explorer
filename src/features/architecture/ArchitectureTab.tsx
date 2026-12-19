@@ -15,9 +15,11 @@ import { usePanelWidth } from '../../shared/usePanelWidth'
 import { useBreakpoint } from '../../shared/useBreakpoint'
 import { ArchNode, type ArchFlowNode } from './ArchNode'
 import { NodePanel } from './NodePanel'
+import { RoundTripEdge } from './RoundTripEdge'
 import type { Architecture } from './useArchitecture'
 
 const nodeTypes = { arch: ArchNode }
+const edgeTypes = { roundtrip: RoundTripEdge }
 /** Space in pixels kept between the diagram and every edge of the canvas when fitting. */
 const FIT_MARGIN = 56
 
@@ -114,9 +116,17 @@ function Canvas({ arch, turn }: { arch: Architecture; turn: Turn | null }) {
     const focus = selectedId === e.source || selectedId === e.target
     const color = hot ? accent : dark ? '#71717a' : '#a1a1aa'
     const marker = { type: MarkerType.ArrowClosed, color, width: 16, height: 16 }
+    if (e.arrows === 'both') {
+      // A round trip (task and result, call and result): two arrows that form a small loop.
+      const [out, back = ''] = e.label.split(' ⇄ ')
+      return {
+        id: e.id, source: e.source, target: e.target, sourceHandle: sd.s, targetHandle: sd.t, type: 'roundtrip', animated: hot,
+        data: { out, back, color, showLabels: focus || hot, labelColor: dark ? '#d4d4d8' : '#52525b', labelBg: dark ? '#18181b' : '#fafafa', dash: DASH[e.kind], width: hot ? 2 : 1.5 },
+      }
+    }
     return {
       id: e.id, source: e.source, target: e.target, sourceHandle: sd.s, targetHandle: sd.t,
-      markerStart: e.arrows === 'none' || e.arrows === 'forward' ? undefined : marker, markerEnd: e.arrows === 'both' || e.arrows === 'forward' ? marker : undefined,
+      markerStart: e.arrows === 'none' || e.arrows === 'forward' ? undefined : marker, markerEnd: e.arrows === 'forward' ? marker : undefined,
       label: focus || hot || (e.kind === 'flow' && e.label) ? e.label : undefined, animated: hot,
       style: { stroke: color, strokeWidth: hot ? 2 : 1.5, strokeDasharray: DASH[e.kind] },
       labelStyle: { fontSize: 11, fill: dark ? '#d4d4d8' : '#52525b' },
@@ -151,7 +161,7 @@ function Canvas({ arch, turn }: { arch: Architecture; turn: Turn | null }) {
 
   return (
     <ReactFlow<ArchFlowNode>
-      nodes={flowNodes} edges={flowEdges} nodeTypes={nodeTypes} className={dark ? 'dark' : 'light'}
+      nodes={flowNodes} edges={flowEdges} nodeTypes={nodeTypes} edgeTypes={edgeTypes} className={dark ? 'dark' : 'light'}
       connectionMode={ConnectionMode.Loose} nodesConnectable={flow} elementsSelectable
       onConnect={(c: Connection) => { if (c.source && c.target) arch.link(c.source, c.target) }}
       onInit={(inst) => setTimeout(() => fitDiagram(inst, false), 80)}

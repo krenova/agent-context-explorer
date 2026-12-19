@@ -326,11 +326,11 @@ function tidyWorkflow(nodes: GNode[]): GNode[] {
     pos.set(n.id, { x, y })
     y += NODE_H
     // Everything attached to the step, sub-agents' own tools included, in a column under it.
-    const under: { id: string; level: number }[] = []
-    const collect = (id: string, level: number) => { for (const k of nodes.filter((k) => k.parent === id)) { under.push({ id: k.id, level }); collect(k.id, level + 1) } }
-    collect(n.id, 0)
+    const under: { id: string }[] = []
+    const collect = (id: string) => { for (const k of nodes.filter((k) => k.parent === id)) { under.push({ id: k.id }); collect(k.id) } }
+    collect(n.id)
     const step = NODE_H + GAP * 3
-    under.forEach((k, j) => pos.set(k.id, { x: x + k.level * 60, y: y + 110 + j * step }))
+    under.forEach((k, j) => pos.set(k.id, { x, y: y + 110 + j * step }))
     if (under.length) y += 110 + under.length * step - GAP * 3
     cursor.set(d, y + 120)
   }
