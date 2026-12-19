@@ -18,6 +18,7 @@ import { replaySample } from './engine/samples/replay'
 import { tidy } from './engine/setup/derive'
 import { useLibrary } from './features/sessions/useLibrary'
 import { Home } from './features/home/Home'
+import { Logo } from './shared/Logo'
 import { ResizeHandle } from './shared/ResizeHandle'
 import { usePanelWidth } from './shared/usePanelWidth'
 import { useBreakpoint } from './shared/useBreakpoint'
@@ -99,10 +100,12 @@ export default function App() {
     <div className="mx-auto flex h-dvh max-w-[110rem] flex-col gap-3 px-3 py-3 sm:px-4 md:gap-4 md:px-6 md:py-6">
       <header className="flex flex-wrap items-center gap-x-3 gap-y-2 md:flex-nowrap">
         <div className="min-w-0 flex-1">
-          <h1 className="truncate font-display text-lg font-bold sm:text-2xl">
-            <button type="button" onClick={goHome} title="Back to the front page" className="max-w-full truncate rounded-md text-left hover:text-indigo-700 dark:hover:text-indigo-300">Agent context explorer</button>
+          <h1 className="font-display text-lg font-bold sm:text-2xl">
+            <button type="button" onClick={goHome} title="Back to the front page" className="flex max-w-full items-center gap-2 rounded-md text-left hover:text-indigo-700 sm:gap-2.5 dark:hover:text-indigo-300">
+              <Logo size={28} className="sm:h-8 sm:w-8" /><span className="truncate">Agent context explorer</span>
+            </button>
           </h1>
-          <p className="hidden text-sm text-zinc-500 xl:block">See exactly what is sent to the model, API call by API call.</p>
+          <p className="hidden pl-[42px] text-sm text-zinc-500 xl:block">See exactly what is sent to the model, API call by API call.</p>
         </div>
         <div className="flex shrink-0 items-center gap-2 md:order-last">
           <button type="button" className="btn-outline flex items-center gap-1.5 px-2.5" onClick={goHome} title="Front page and guide" aria-label="Guide">

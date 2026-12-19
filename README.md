@@ -1,3 +1,5 @@
+<img src="public/favicon.svg" width="64" height="64" alt="">
+
 # Agent context explorer
 
 A teaching tool that shows, API call by API call, exactly what a multi-agent system sends to

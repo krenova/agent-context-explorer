@@ -1,5 +1,6 @@
 import { useState } from 'react'
 import { PRESETS, type Preset } from '../../engine/samples/presets'
+import { Logo } from '../../shared/Logo'
 
 // The front page: shown on the first visit, and again from the title or the Guide button.
 // Each part of an API call is a component, the same parts the context inspector lists.
@@ -43,14 +44,6 @@ const STEPS: [string, string][] = [
   ['Click the answer', 'The inspector opens: every API call of that turn, part by part.'],
 ]
 
-function Logo() {
-  return (
-    <svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden className="text-indigo-600 dark:text-indigo-400">
-      <rect x="3" y="4" width="18" height="4" rx="1" /><rect x="3" y="10" width="18" height="4" rx="1" /><rect x="3" y="16" width="11" height="4" rx="1" />
-    </svg>
-  )
-}
-
 function PartButton({ p, on, onPick }: { p: Part; on: boolean; onPick: () => void }) {
   const t = TONE[p.id]
   return (
@@ -80,7 +73,7 @@ export function Home({ onOpenApp, onExample, onUse, onSettings }: {
     <div className="min-h-dvh">
       <header className="mx-auto flex max-w-[70rem] flex-wrap items-center gap-x-4 gap-y-1 px-4 py-4 sm:px-6 sm:py-5">
         <div className="flex flex-1 items-center gap-2.5">
-          <Logo />
+          <Logo size={32} />
           <span className="font-display text-lg font-bold sm:text-xl">Agent context explorer</span>
         </div>
         <nav className="flex items-center gap-1 sm:gap-3">
