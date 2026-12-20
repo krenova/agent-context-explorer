@@ -16,7 +16,12 @@ function Num({ value, min = 0, onChange }: { value: number; min?: number; onChan
 }
 
 function Section({ title, children, tip }: { title: string; children: React.ReactNode; tip?: React.ReactNode }) {
-  return <div className="grid gap-3 border-t border-zinc-100 pt-4 dark:border-zinc-800"><div className="label flex items-center">{title}{tip && <Tip label={`About ${title}`}>{tip}</Tip>}</div>{children}</div>
+  return (
+    <section className="overflow-hidden rounded-xl border border-zinc-200 dark:border-zinc-800">
+      <div className="label flex items-center border-b border-zinc-200 bg-zinc-100/70 px-3 py-2 dark:border-zinc-800 dark:bg-zinc-800/60">{title}{tip && <Tip label={`About ${title}`}>{tip}</Tip>}</div>
+      <div className="grid gap-3 p-3">{children}</div>
+    </section>
+  )
 }
 
 function MemoryLimits({ node, set }: { node: GNode; set: (p: Partial<GNode>) => void }) {

@@ -23,6 +23,7 @@
 
 body { @apply bg-zinc-50 text-zinc-900 dark:bg-zinc-950 dark:text-zinc-100 antialiased; }
 .label { @apply text-[11px] font-bold uppercase tracking-[.1em] text-zinc-500; }
+.field-label { @apply text-[13px] font-semibold text-zinc-700 dark:text-zinc-300; }
 .card { @apply rounded-2xl border border-black/5 bg-white shadow-sm dark:border-white/10 dark:bg-zinc-900; }
 .field { @apply w-full rounded-lg border border-zinc-200 bg-white px-3 py-2 text-sm outline-none focus:border-zinc-400 dark:border-zinc-700 dark:bg-zinc-950; }
 .btn { @apply rounded-lg bg-zinc-900 px-3 py-2 text-sm font-semibold text-white hover:bg-zinc-700 disabled:opacity-40 dark:bg-zinc-100 dark:text-zinc-900; }
