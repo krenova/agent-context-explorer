@@ -5,7 +5,7 @@ import {
 import '@xyflow/react/dist/style.css'
 import { useEffect, useMemo, useState } from 'react'
 import { edgesOf, NODE_H, NODE_W, specFromGraph, usedNodeIds, validate } from '../../engine/setup/derive'
-import { FLOW_KINDS, HOST_KINDS, isWorkflow, type GNode, type NodeKind } from '../../engine/setup/types'
+import { HOST_KINDS, isWorkflow, type GNode, type NodeKind } from '../../engine/setup/types'
 import { flowPathOf } from '../../engine/tracing/live'
 import type { Turn } from '../../engine/tracing/model'
 import type { ConnectionSettings } from '../connections/useConnection'
@@ -14,6 +14,7 @@ import { ResizeHandle } from '../../shared/ResizeHandle'
 import { usePanelWidth } from '../../shared/usePanelWidth'
 import { useBreakpoint } from '../../shared/useBreakpoint'
 import { ArchNode, type ArchFlowNode } from './ArchNode'
+import { AddMenu } from './AddMenu'
 import { NodePanel } from './NodePanel'
 import { RoundTripEdge } from './RoundTripEdge'
 import type { Architecture } from './useArchitecture'
@@ -47,17 +48,6 @@ function useDark() {
   }, [])
   return dark
 }
-
-const FLOW_PALETTE: { kind: NodeKind; label: string }[] = [
-  { kind: 'step', label: 'Step' }, { kind: 'router', label: 'Router' }, { kind: 'fork', label: 'Parallel' }, { kind: 'join', label: 'Join' }, { kind: 'end', label: 'End' },
-  { kind: 'agent', label: 'Sub-agent' }, { kind: 'skill', label: 'Skill' }, { kind: 'tool', label: 'Tool' },
-  { kind: 'mcp', label: 'MCP' }, { kind: 'kb', label: 'Knowledge' }, { kind: 'hook', label: 'Hook' },
-]
-
-const PALETTE: { kind: NodeKind; label: string }[] = [
-  { kind: 'agent', label: 'Sub-agent' }, { kind: 'skill', label: 'Skill' }, { kind: 'tool', label: 'Tool' }, { kind: 'mcp', label: 'MCP server' },
-  { kind: 'kb', label: 'Knowledge base' }, { kind: 'hook', label: 'Hook' },
-]
 
 const DASH: Record<string, string | undefined> = { flow: undefined, prompt: undefined, task: undefined, tool: undefined, mcp: '2 4', skill: '6 4', kb: '1 4', hook: '8 3 2 3' }
 
@@ -178,29 +168,16 @@ function Canvas({ arch, turn }: { arch: Architecture; turn: Turn | null }) {
 
 function Toolbar({ arch, onConfig, config, canvasKey, refit, library }: { arch: Architecture; onConfig: () => void; config: boolean; canvasKey: number; refit: () => void; library?: React.ReactNode }) {
   void canvasKey
-  const host = arch.nodes.find((n) => n.id === arch.selectedId && HOST_KINDS.includes(n.kind))
-  const flow = isWorkflow(arch.nodes)
-  const palette = flow ? FLOW_PALETTE.filter((p) => p.kind !== 'end' || !arch.nodes.some((n) => n.kind === 'end')) : PALETTE
   return (
-    // On a phone the toolbar is one row that scrolls sideways.
+    // On a phone the toolbar is one row that scrolls sideways; the Add menu opens as a sheet over it.
     <div className="-mx-1 flex items-center gap-2 overflow-x-auto px-1 pb-1 md:mx-0 md:flex-wrap md:overflow-visible md:px-0 md:pb-0 [&>*]:shrink-0">
       {library}
-      <span className="mx-1 h-5 w-px bg-zinc-200 dark:bg-zinc-700" />
-      <span className="label mr-1 hidden md:inline">Add</span>
-      {palette.map((p) => (
-        <button key={p.kind} className="btn-outline cursor-grab" draggable
-          title={flow
-            ? (FLOW_KINDS.includes(p.kind) ? 'Click to add, then drag from the edge of one node to another to draw an arrow' : `Click to add${host ? ` to ${host.title}` : ' to the first step'}, or drag onto a step or sub-agent`)
-            : `Click to add${host ? ` to ${host.title}` : ' to the orchestrator'}, or drag onto an agent`}
-          onDragStart={(e) => { e.dataTransfer.setData('application/ace-kind', p.kind); e.dataTransfer.effectAllowed = 'copy' }}
-          onClick={() => { const id = arch.add(p.kind, arch.selectedId); if (id) arch.setSelectedId(id) }}>
-          + {p.label}
-        </button>
-      ))}
-      <span className="mx-1 h-5 w-px bg-zinc-200 dark:bg-zinc-700" />
-      <button className="btn-outline" onClick={() => { arch.tidyUp(); refit() }}>Tidy</button>
-      <button className="btn-outline" onClick={refit}>Fit</button>
-      <button className={config ? 'btn' : 'btn-outline'} onClick={onConfig}>Config</button>
+      <AddMenu arch={arch} />
+      <div className="ml-auto flex gap-2">
+        <button className="btn-outline" onClick={() => { arch.tidyUp(); refit() }}>Tidy</button>
+        <button className="btn-outline" onClick={refit}>Fit</button>
+        <button className={config ? 'btn' : 'btn-outline'} onClick={onConfig}>Config</button>
+      </div>
     </div>
   )
 }

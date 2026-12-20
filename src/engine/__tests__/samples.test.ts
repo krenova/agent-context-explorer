@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { PRESETS, DEFAULT_PRESET, presetGraph } from '../samples/presets'
+import { BLANKS, PRESETS, DEFAULT_PRESET, presetGraph } from '../samples/presets'
 import { replaySample, SAMPLE_URL } from '../samples/replay'
 import { specFromGraph, validate, workflowFromGraph } from '../setup/derive'
 import { flowPathOf } from '../tracing/live'
@@ -116,5 +116,12 @@ describe('built-in architectures', () => {
     expect(judge).toContain('Against wrote')
     expect(judge).toContain('patient, instant help')
     expect(judge).toContain('skip that struggle')
+  })
+  it('offers a blank agent and a blank workflow to build from', () => {
+    const [agent, wf] = BLANKS.map((b) => b.graph())
+    expect(validate(agent)).toEqual([])
+    expect(specFromGraph(agent)?.subagents).toEqual([])
+    expect(workflowFromGraph(wf)).toBeTruthy()
+    expect(validate(wf).join(' ')).toMatch(/Start has no arrow/)
   })
 })

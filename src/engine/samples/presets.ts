@@ -392,6 +392,23 @@ export const PRESETS: Preset[] = [
   },
 ]
 
+/** Starting points with nothing in them, for building your own. */
+export const BLANKS: { id: string; name: string; summary: string; graph: () => GNode[] }[] = [
+  {
+    id: 'blank-agent', name: 'Blank agent',
+    summary: 'You and one orchestrator with plain instructions. Add tools, skills, knowledge, hooks and sub-agents.',
+    graph: () => [user(), orch('You are a helpful assistant. Keep answers short.')],
+  },
+  {
+    id: 'blank-workflow', name: 'Blank workflow',
+    summary: 'Just Start and End. Add steps, routers and parallel branches, and draw the arrows yourself.',
+    graph: () => [
+      { id: 'user', kind: 'user', title: 'You', desc: 'Your message starts the workflow.', x: 40, y: 120, maxSteps: 10, next: [] },
+      { id: 'E1', kind: 'end', title: 'End', desc: 'The answer you see.', x: 620, y: 120 },
+    ],
+  },
+]
+
 /** The architecture shown on the first visit. */
 export const DEFAULT_PRESET = 'subagents'
 

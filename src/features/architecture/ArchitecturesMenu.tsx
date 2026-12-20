@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { quarantineCode } from '../../engine/agents/rules'
-import { PRESETS, type Preset } from '../../engine/samples/presets'
+import { BLANKS, PRESETS, type Preset } from '../../engine/samples/presets'
 import { buildSession, download, parseSession, sessionFileName } from '../../engine/session/io'
 import { tidy } from '../../engine/setup/derive'
 import type { GNode } from '../../engine/setup/types'
@@ -49,7 +49,18 @@ export function ArchitecturesMenu({ saved, current, busy, onUse, onExample }: Pr
             {busy && <p className="text-xs text-zinc-500">Wait for the turn to finish before changing the architecture.</p>}
             {note && <p role="status" className="rounded-lg bg-zinc-100 px-3 py-2 text-xs dark:bg-zinc-800">{note}</p>}
 
-            <div className="label">Built in: a path from simple to advanced</div>
+            <div className="label">Start from scratch</div>
+            <div className="grid gap-2 sm:grid-cols-2">
+              {BLANKS.map((b) => (
+                <button key={b.id} type="button" disabled={busy} onClick={() => use(b.graph(), b.name)}
+                  className="rounded-xl border border-dashed border-zinc-300 p-3 text-left hover:border-indigo-400 hover:bg-zinc-50 disabled:opacity-50 dark:border-zinc-700 dark:hover:bg-zinc-800/60">
+                  <span className="block font-semibold">{b.name}</span>
+                  <span className="mt-1 block text-xs text-zinc-600 dark:text-zinc-400">{b.summary}</span>
+                </button>
+              ))}
+            </div>
+
+            <div className="label mt-1">Built in: a path from simple to advanced</div>
             <ul className="space-y-2">
               {PRESETS.map((p) => (
                 <li key={p.id} className="rounded-xl border border-zinc-200 p-3 dark:border-zinc-800">
