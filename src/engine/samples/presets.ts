@@ -185,7 +185,7 @@ export const PRESETS: Preset[] = [
     id: 'workflow', level: 'Level 5', name: 'Workflow with a loop',
     summary: 'A writer and a critic joined by arrows. The app, not the model, decides what runs next: the draft goes back to the writer until the critic approves it.',
     lookFor: [
-      'The step list numbers each step: Writer, Critic, Writer again, Critic again. No model chose that order; the app followed the arrows.',
+      'The step list numbers each agent node as it runs: Writer, Critic, Writer again, Critic again. No model chose that order; the app followed the arrows.',
       'The Critic receives only the draft. Its reply starts with "REVISE", so the arrow "if it contains APPROVED" does not hold and the "otherwise" arrow sends the work back.',
       'The Writer’s second call receives the whole workflow so far: your message, its first draft and the Critic’s feedback, each labelled.',
       'Turn 2 takes the short path: the Critic approves the first draft. Select each turn and compare the numbered path on the canvas.',
@@ -232,16 +232,16 @@ export const PRESETS: Preset[] = [
   },
   {
     id: 'router', level: 'Level 6', name: 'Router',
-    summary: 'A router sends each message to the right step: maths questions to a step with a calculator, writing requests to a writer. Only the chosen step runs.',
+    summary: 'A router sends each message to the right agent node: maths questions to one with a calculator, writing requests to a writer. Only the chosen node runs.',
     lookFor: [
       'Each turn starts with a router call: a small API call whose only job is to reply with a route name. Open it in the inspector.',
-      'Only the chosen step runs. Turn 1 uses the Maths step and its calculator; turn 2 never touches them.',
+      'Only the chosen node runs. Turn 1 uses the Maths node and its calculator; turn 2 never touches them.',
       'Compare with Level 4: there the orchestrator model decides when to delegate. Here the app routes, and the model only picks a label.',
     ],
     graph: () => [
       { id: 'user', kind: 'user', title: 'You', desc: 'Your message starts the workflow.', x: 40, y: 120, maxSteps: 6, next: [{ id: 'L1', to: 'R1' }] },
       {
-        id: 'R1', kind: 'router', title: 'Triage', desc: 'Picks the next step.', x: 330, y: 120,
+        id: 'R1', kind: 'router', title: 'Triage', desc: 'Picks the next node.', x: 330, y: 120,
         body: 'Decide whether the message needs a calculation or a piece of writing.',
         next: [
           { id: 'L1', to: 'P1', route: 'maths', routeDesc: 'any calculation or question about numbers' },
@@ -282,13 +282,13 @@ export const PRESETS: Preset[] = [
     },
   },
   {
-    id: 'team', level: 'Level 7', name: 'Workflow with a team step',
-    summary: 'A fixed pipeline where one step is a small team: the Budget step delegates the sums to its own Maths agent. Steps save their results as variables that later steps use.',
+    id: 'team', level: 'Level 7', name: 'Workflow with a team node',
+    summary: 'A fixed pipeline where one agent node is a small team: the Budget node delegates the sums to its own Maths agent. Nodes save their results as variables that later nodes use.',
     lookFor: [
-      'The Planner saves its reply as {{plan}}. Open the Budget step’s first call: its message is a template with the plan filled in.',
-      'The Budget step works like a Level 4 orchestrator inside the workflow: it sees a tool called maths_agent, and the Maths agent’s calls nest under it with a fresh context.',
+      'The Planner saves its reply as {{plan}}. Open the Budget node’s first call: its message is a template with the plan filled in.',
+      'The Budget node works like a Level 4 orchestrator inside the workflow: it sees a tool called maths_agent, and the Maths agent’s calls nest under it with a fresh context.',
       'The Writer receives a template that combines {{input}} (your message), {{plan}} and {{totals}}. It never sees the Maths agent’s working.',
-      'Compare with Level 4: there the model chose the order. Here the arrows fix it, and only one step is allowed to delegate.',
+      'Compare with Level 4: there the model chose the order. Here the arrows fix it, and only one node is allowed to delegate.',
     ],
     graph: () => [
       { id: 'user', kind: 'user', title: 'You', desc: 'Your message starts the workflow.', x: 40, y: 120, maxSteps: 6, next: [{ id: 'L1', to: 'P1' }] },
@@ -338,7 +338,7 @@ export const PRESETS: Preset[] = [
   },
   {
     id: 'parallel', level: 'Level 8', name: 'Parallel branches',
-    summary: 'Two steps argue for and against at the same time. A Join waits for both and passes their answers on, labelled, to a Judge.',
+    summary: 'Two agent nodes argue for and against at the same time. A Join waits for both and passes their answers on, labelled, to a Judge.',
     lookFor: [
       'The For and Against branches start at the same time and neither waits for the other. The inspector lists their calls in the order they finished.',
       'Both branches receive the same text: your question. Neither sees what the other wrote.',
@@ -401,7 +401,7 @@ export const BLANKS: { id: string; name: string; summary: string; graph: () => G
   },
   {
     id: 'blank-workflow', name: 'Blank workflow',
-    summary: 'Just Start and End. Add steps, routers and parallel branches, and draw the arrows yourself.',
+    summary: 'Just Start and End. Add agent nodes, routers and parallel branches, and draw the arrows yourself.',
     graph: () => [
       { id: 'user', kind: 'user', title: 'You', desc: 'Your message starts the workflow.', x: 40, y: 120, maxSteps: 10, next: [] },
       { id: 'E1', kind: 'end', title: 'End', desc: 'The answer you see.', x: 620, y: 120 },

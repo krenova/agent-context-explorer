@@ -16,7 +16,7 @@ export type ArchFlowNode = Node<ArchNodeData, 'arch'>
 
 const HOOK_TYPE: Record<string, string> = { llm: 'LLM judge', rule: 'Rule', code: 'JavaScript' }
 const HOOK_WHEN: Record<string, string> = { turn_start: 'on each message', tool_call: 'before tool calls', tool_result: 'after tool results', output: 'on the answer' }
-const KIND_LABEL: Record<string, string> = { user: 'User', orch: 'Orchestrator', agent: 'Sub-agent', skill: 'Skill', tool: 'Tool', mcp: 'MCP server', kb: 'Knowledge base', hook: 'Hook', step: 'Step', router: 'Router', end: 'End', fork: 'Parallel', join: 'Join' }
+const KIND_LABEL: Record<string, string> = { user: 'User', orch: 'Orchestrator', agent: 'Sub-agent', skill: 'Skill', tool: 'Tool', mcp: 'MCP server', kb: 'Knowledge base', hook: 'Hook', step: 'Agent node', router: 'Router', end: 'End', fork: 'Parallel', join: 'Join' }
 
 function sub(n: GNode): string {
   if (n.kind === 'mcp') { try { return new URL(n.url ?? '').host } catch { return n.url || 'no URL yet' } }

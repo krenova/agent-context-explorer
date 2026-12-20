@@ -130,7 +130,7 @@ export function Inspector({ turn, width, onClose }: { turn: Turn; width?: number
             <div className="label">What was sent and received in call {callIdx + 1}{call.meta ? ` · ${call.meta.agentName}` : ''}</div>
             {call.meta?.parentToolCallId === 'step' ? (
               <p className="text-xs text-zinc-500">
-                A workflow step. Its message is what the workflow gave it: your message, the previous step's text, or its template. The step does not know which steps ran before it.
+                An agent node in a workflow. Its message is what the workflow gave it: your message, the previous node's text, or its template. It does not know which nodes ran before it.
               </p>
             ) : call.meta?.parentRunId && (
               <p className="text-xs text-zinc-500">

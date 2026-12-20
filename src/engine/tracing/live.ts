@@ -20,7 +20,7 @@ export type LiveEvent =
   | { type: 'flow_start'; runId: string; nodeId: string; name: string; kind: 'step' | 'router' | 'fork' | 'join'; n: number }
   | { type: 'flow_end'; runId: string; ok: boolean; result: string }
 
-const FLOW_TITLE = { step: 'Step', router: 'Router', fork: 'Parallel', join: 'Join' } as const
+const FLOW_TITLE = { step: 'Agent node', router: 'Router', fork: 'Parallel', join: 'Join' } as const
 
 export type StepKind = 'thinking' | 'note' | 'tool' | 'delegate' | 'hook' | 'memory' | 'error' | 'flow'
 

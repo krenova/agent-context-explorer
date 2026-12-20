@@ -109,7 +109,7 @@ function validateWorkflow(nodes: GNode[]): string[] {
   const byId = new Map(nodes.map((n) => [n.id, n]))
   const ends = nodes.filter((n) => n.kind === 'end')
   if (ends.length !== 1) out.push(ends.length === 0 ? 'The workflow has no End.' : 'The workflow has more than one End.')
-  if (nodes.some((n) => n.kind === 'orch')) out.push('A workflow cannot also have an orchestrator. Use a step, and give it sub-agents if it should delegate.')
+  if (nodes.some((n) => n.kind === 'orch')) out.push('A workflow cannot also have an orchestrator. Use an agent node, and give it sub-agents if it should delegate.')
   // The step a node belongs to: its parent, or its parent's parent for a sub-agent's tools.
   const stepOf = (n: GNode): GNode | undefined => {
     let p = n.parent ? byId.get(n.parent) : undefined
@@ -130,7 +130,7 @@ function validateWorkflow(nodes: GNode[]): string[] {
   }
   const vars = new Set(['input', ...nodes.flatMap((n) => (n.saveAs?.trim() ? [n.saveAs.trim()] : []))])
   const start = nodes.find((n) => n.kind === 'user')
-  if (!start?.next?.length) out.push('Start has no arrow to a first step. Drag from Start to a step, or add one in its panel.')
+  if (!start?.next?.length) out.push('Start has no arrow to a first agent node. Drag from Start to an agent node, or add one in its panel.')
   for (const n of nodes) {
     const links = n.next ?? []
     if (links.some((l) => !ids.has(l.to))) out.push(`${n.title} has an arrow to something that no longer exists.`)
@@ -145,8 +145,8 @@ function validateWorkflow(nodes: GNode[]): string[] {
     if (n.kind === 'hook' && !n.disabled) { const p = hookProblem(n); if (p) out.push(`${n.title} ${p}`) }
     if (n.kind === 'kb' && !(n.docs ?? []).length) out.push(`${n.title} has no documents yet.`)
     if (n.kind === 'mcp' && !(n.url ?? '').startsWith('http')) out.push(`${n.title} has no server URL.`)
-    if (['skill', 'tool', 'mcp', 'kb', 'hook', 'agent'].includes(n.kind) && !stepOf(n)) out.push(`${n.title} is not attached to a step.`)
-    if (n.kind === 'agent' && !n.desc.trim()) out.push(`${n.title} has no description, so its step will not know when to use it.`)
+    if (['skill', 'tool', 'mcp', 'kb', 'hook', 'agent'].includes(n.kind) && !stepOf(n)) out.push(`${n.title} is not attached to an agent node.`)
+    if (n.kind === 'agent' && !n.desc.trim()) out.push(`${n.title} has no description, so its agent node will not know when to use it.`)
     if (n.kind === 'fork') {
       if (links.length < 2) out.push(`${n.title} needs at least two arrows out: one for each branch.`)
       if (links.some((l) => l.when)) out.push(`${n.title} runs every arrow, so its arrows cannot have conditions.`)
@@ -155,7 +155,7 @@ function validateWorkflow(nodes: GNode[]): string[] {
     if (n.kind === 'join' && links.length !== 1) out.push(`${n.title} needs one arrow out.`)
     if (n.saveAs?.trim() && !VAR_NAME.test(n.saveAs.trim())) out.push(`${n.title}: "${n.saveAs}" is not a valid variable name. Use letters, digits and _.`)
     for (const v of [n.body, n.inputTemplate].flatMap((t) => [...(t ?? '').matchAll(/\{\{\s*([A-Za-z_][A-Za-z0-9_]*)\s*\}\}/g)].map((m) => m[1]))) {
-      if (FLOW_KINDS.includes(n.kind) && !vars.has(v)) out.push(`${n.title} uses {{${v}}}, but no step saves a variable with that name.`)
+      if (FLOW_KINDS.includes(n.kind) && !vars.has(v)) out.push(`${n.title} uses {{${v}}}, but no agent node saves a variable with that name.`)
     }
   }
   // Every step should be reachable from Start, and End reachable from Start.

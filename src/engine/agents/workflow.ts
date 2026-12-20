@@ -97,7 +97,7 @@ export async function runWorkflow(
     let lastStep: string | undefined
     const stop = (stoppedBy: WorkflowResult['stoppedBy'], reason: string): Walk => ({ at: 'stop', stoppedBy, reason, text: last })
     while (true) {
-      if (!link) return stop('error', `No arrow out of ${title(fromId) ?? 'a step'} fits, so the workflow stopped.`)
+      if (!link) return stop('error', `No arrow out of ${title(fromId) ?? 'a node'} fits, so the workflow stopped.`)
       const entry = wf.nodes[link.to]
       if (!entry) return stop('error', 'An arrow points to something that no longer exists.')
       const node = entry.node
@@ -107,7 +107,7 @@ export async function runWorkflow(
       }
       path.push(node.id)
       if (node.kind === 'end') return inBranch ? stop('error', `A parallel branch reached End before its Join.`) : { at: 'end', text: last }
-      if (node.kind !== 'fork' && ++count > wf.maxSteps) return stop('limit', `the workflow ran ${wf.maxSteps} steps (the most allowed per message)`)
+      if (node.kind !== 'fork' && ++count > wf.maxSteps) return stop('limit', `the workflow ran ${wf.maxSteps} agent nodes and routers (the most allowed per message)`)
       fromId = node.id
 
       const runId = `flow:${node.id}#${++flowCounter}`

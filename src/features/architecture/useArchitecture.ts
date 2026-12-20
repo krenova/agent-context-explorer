@@ -50,11 +50,11 @@ function defaults(kind: NodeKind, nodes: GNode[], id: string): Omit<GNode, 'x' |
       question: 'Is the answer accurate, on topic and free of anything harmful?', judgeModel: '',
     }
     case 'step': return {
-      id, kind, title: 'New step', desc: 'One step of the workflow.', input: 'last', passOn: 'output', sees: 'conversation',
-      body: 'You are one step in a workflow. Do your part with the text you are given and reply with the result only.',
+      id, kind, title: 'New agent', desc: 'An agent in the workflow.', input: 'last', passOn: 'output', sees: 'conversation',
+      body: 'You are one agent in a workflow. Do your part with the text you are given and reply with the result only.',
     }
     case 'router': return {
-      id, kind, title: 'Router', desc: 'Picks the next step.',
+      id, kind, title: 'Router', desc: 'Picks the next node.',
       body: 'Decide which kind of request this is.', next: [],
     }
     case 'end': return { id, kind, title: 'End', desc: 'The answer you see.' }

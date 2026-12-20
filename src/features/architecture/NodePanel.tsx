@@ -7,7 +7,7 @@ import { Field } from './Field'
 import { HookFields } from './HookFields'
 import type { ConnectionSettings } from '../connections/useConnection'
 
-const KIND_LABEL: Record<string, string> = { user: 'User', orch: 'Orchestrator', agent: 'Sub-agent', skill: 'Skill', tool: 'Tool', mcp: 'MCP server', kb: 'Knowledge base', hook: 'Hook', step: 'Step', router: 'Router', end: 'End', fork: 'Parallel', join: 'Join' }
+const KIND_LABEL: Record<string, string> = { user: 'User', orch: 'Orchestrator', agent: 'Sub-agent', skill: 'Skill', tool: 'Tool', mcp: 'MCP server', kb: 'Knowledge base', hook: 'Hook', step: 'Agent node', router: 'Router', end: 'End', fork: 'Parallel', join: 'Join' }
 
 function Num({ value, min = 0, onChange }: { value: number; min?: number; onChange: (n: number) => void }) {
   return <input className="field" type="number" min={min} value={value} onChange={(e) => onChange(Math.max(min, parseInt(e.target.value, 10) || 0))} />
@@ -71,7 +71,7 @@ function varNames(nodes: GNode[]): string[] {
 function SaveAs({ node, set }: { node: GNode; set: (p: Partial<GNode>) => void }) {
   const bad = !!node.saveAs?.trim() && !VAR_NAME.test(node.saveAs.trim())
   return (
-    <Field label="Save as variable" hint={bad ? 'Use letters, digits and _ only.' : 'Optional. Keeps what this passes on, so a later step can use it as {{name}} in its instructions or template.'}>
+    <Field label="Save as variable" hint={bad ? 'Use letters, digits and _ only.' : 'Optional. Keeps what this passes on, so a later agent node can use it as {{name}} in its instructions or template.'}>
       <input className="field font-mono" placeholder="e.g. plan" value={node.saveAs ?? ''} onChange={(e) => set({ saveAs: e.target.value })} />
     </Field>
   )
@@ -97,7 +97,7 @@ function Arrows({ node, nodes, set }: { node: GNode; nodes: GNode[]; set: (p: Pa
       <p className="text-xs text-zinc-500">{router
         ? 'The router makes one API call: the model reads the text and replies with a route name. A route without a name is used when the reply matches none.'
         : fork ? 'Every arrow is a branch. All branches start at the same time with the same text, and each must lead to a Join.'
-        : 'Checked in order on what this step wrote: the first arrow whose condition holds is taken. An arrow with no condition is the default ("otherwise").'}
+        : 'Checked in order on what this node wrote: the first arrow whose condition holds is taken. An arrow with no condition is the default ("otherwise").'}
       </p>
       {links.map((l, i) => (
         <div key={l.id} className="grid gap-2 rounded-lg border border-zinc-200 p-2 dark:border-zinc-800">
@@ -177,13 +177,13 @@ export function NodePanel({ arch, node, conn }: { arch: Architecture; node: GNod
       {node.kind === 'user' && flow && (
         <>
           <p className="text-sm text-zinc-500">Start: each message you type enters the workflow here, and the app follows the arrows. The app decides what runs next, not the model (except at a router).</p>
-          <Field label="Most steps per message" hint="Loops are allowed. The run stops when this many steps and routers have run.">
+          <Field label="Most runs per message" hint="Loops are allowed. The run stops once agent nodes and routers have run this many times in all.">
             <Num value={node.maxSteps ?? DEFAULT_MAX_STEPS} min={1} onChange={(n) => set({ maxSteps: n })} />
           </Field>
         </>
       )}
       {node.kind === 'fork' && <p className="text-sm text-zinc-500">Parallel: every arrow out starts at the same time, each with the same text. Watch the inspector: the branches' API calls overlap. A Join waits for all of them.</p>}
-      {node.kind === 'join' && <p className="text-sm text-zinc-500">Join: waits until every branch has arrived, then passes on what they wrote, labelled by the last step of each branch.</p>}
+      {node.kind === 'join' && <p className="text-sm text-zinc-500">Join: waits until every branch has arrived, then passes on what they wrote, labelled by the last agent node of each branch.</p>}
       {node.kind === 'end' && <p className="text-sm text-zinc-500">End: whatever arrives here is the answer you see in the chat. It is also what is kept in the conversation history for the next message.</p>}
 
       {node.kind !== 'user' && (
@@ -193,7 +193,7 @@ export function NodePanel({ arch, node, conn }: { arch: Architecture; node: GNod
       )}
 
       {node.kind === 'agent' && (
-        <Field label={flow ? 'Description its step sees' : 'Description the orchestrator sees'} hint={`This becomes the tool description. It decides when the ${flow ? 'step' : 'orchestrator'} delegates.`}>
+        <Field label={flow ? 'Description its agent node sees' : 'Description the orchestrator sees'} hint={`This becomes the tool description. It decides when the ${flow ? 'agent node' : 'orchestrator'} delegates.`}>
           <textarea className="field min-h-16" value={node.desc} onChange={(e) => set({ desc: e.target.value })} />
         </Field>
       )}
@@ -221,15 +221,15 @@ export function NodePanel({ arch, node, conn }: { arch: Architecture; node: GNod
 
       {node.kind === 'step' && (
         <Section title="What goes in and out">
-          <Field label="It receives" hint="The whole workflow means your message plus everything earlier steps wrote in this turn, labelled by step.">
+          <Field label="It receives" hint="The whole workflow means your message plus everything earlier agent nodes wrote in this turn, labelled by name.">
             <select className="field" value={node.input ?? 'last'} onChange={(e) => set({ input: e.target.value as 'last' | 'all' | 'template', ...(e.target.value === 'template' && !node.inputTemplate ? { inputTemplate: 'Your message:\n{{input}}\n\nThe previous step wrote:\n{{last}}' } : {}) })}>
-              <option value="last">What the previous step passed on</option>
+              <option value="last">What the previous node passed on</option>
               <option value="all">The whole workflow so far</option>
               <option value="template">A template with variables</option>
             </select>
           </Field>
           {node.input === 'template' && (
-            <Field label="Template" hint={`Becomes the step's message. Variables: ${['last', ...varNames(nodes)].map((v) => `{{${v}}}`).join(', ')}. {{last}} is what the previous step passed on.`}>
+            <Field label="Template" hint={`Becomes the agent node's message. Variables: ${['last', ...varNames(nodes)].map((v) => `{{${v}}}`).join(', ')}. {{last}} is what the previous node passed on.`}>
               <textarea className="field min-h-24 font-mono text-xs" value={node.inputTemplate ?? ''} onChange={(e) => set({ inputTemplate: e.target.value })} />
             </Field>
           )}
@@ -313,7 +313,7 @@ export function NodePanel({ arch, node, conn }: { arch: Architecture; node: GNod
         </Field>
       )}
 
-      {!fixed && <button className="btn-outline text-red-600 dark:text-red-400" onClick={() => remove(node.id)}>Remove{node.kind === 'step' ? ' step and its items' : isHost ? ' agent and its items' : ''}</button>}
+      {!fixed && <button className="btn-outline text-red-600 dark:text-red-400" onClick={() => remove(node.id)}>Remove{node.kind === 'step' ? ' agent node and its items' : isHost ? ' agent and its items' : ''}</button>}
     </div>
   )
 }

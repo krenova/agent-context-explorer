@@ -9,8 +9,8 @@ interface Part { kind: NodeKind; name: string; desc: string; part?: PartId }
 const GROUPS: { label: string; flowOnly?: boolean; parts: Part[] }[] = [
   {
     label: 'Flow', flowOnly: true, parts: [
-      { kind: 'step', name: 'Step', desc: 'One agent run with its own instructions' },
-      { kind: 'router', name: 'Router', desc: 'One small call picks the next step' },
+      { kind: 'step', name: 'Agent node', desc: 'An agent; its output goes to the next node' },
+      { kind: 'router', name: 'Router', desc: 'One small call picks the next node' },
       { kind: 'fork', name: 'Parallel', desc: 'Runs branches at the same time' },
       { kind: 'join', name: 'Join', desc: 'Waits for branches and combines them' },
       { kind: 'end', name: 'End', desc: 'Whatever reaches it is the answer' },
@@ -69,7 +69,7 @@ export function AddMenu({ arch }: { arch: Architecture }) {
   }
   const where = (p: Part) => FLOW_KINDS.includes(p.kind)
     ? 'Stands on its own. Drag from its edge to draw arrows.'
-    : host ? `Adds to ${host.title}` : flow ? 'Add a step first' : 'Adds to the orchestrator'
+    : host ? `Adds to ${host.title}` : flow ? 'Add an agent node first' : 'Adds to the orchestrator'
   const first = groups[0]?.parts[0]
 
   return (
@@ -85,8 +85,8 @@ export function AddMenu({ arch }: { arch: Architecture }) {
             <input autoFocus={typeof window !== 'undefined' && window.matchMedia('(min-width: 768px)').matches} className="field" placeholder="Search parts" aria-label="Search parts" value={q} onChange={(e) => setQ(e.target.value)}
               onKeyDown={(e) => { if (e.key === 'Enter' && first) { e.preventDefault(); add(first.kind) } }} />
             <p className="px-1 text-xs text-zinc-500">
-              {host ? <>Parts that attach go to <b className="text-zinc-800 dark:text-zinc-200">{host.title}</b>. Select another {flow ? 'step or sub-agent' : 'agent'} to change it, or drag a part onto one.</>
-                : flow ? 'Add a step first: tools, skills and the like attach to a step.' : 'Parts that attach go to the orchestrator.'}
+              {host ? <>Parts that attach go to <b className="text-zinc-800 dark:text-zinc-200">{host.title}</b>. Select another {flow ? 'agent node or sub-agent' : 'agent'} to change it, or drag a part onto one.</>
+                : flow ? 'Add an agent node first: tools, skills and the like attach to one.' : 'Parts that attach go to the orchestrator.'}
             </p>
             {groups.map((g) => (
               <div key={g.label} className="grid gap-0.5">

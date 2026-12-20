@@ -411,7 +411,7 @@ workflow step can still have sub-agents, so one step can be a small orchestrator
 Join or End node turns the canvas into a workflow (`isWorkflow`). Nodes:
 
 - **Start** (the user node): the message enters here. Holds the step cap (`maxSteps`, default 10).
-- **Step**: one agent run (instructions, tools, skills, knowledge, MCP, hooks, and sub-agents of its own, so a step can
+- **Agent node** (kind `step`; called Step before): one agent run (instructions, tools, skills, knowledge, MCP, hooks, and sub-agents of its own, so a step can
   be a small orchestrator). Options: what goes in (the previous text, the user message plus everything written so far,
   or a template with variables), what goes on (its own output, or the
   text it was given, for checkers), and what it sees (the conversation so far, or only this turn).
