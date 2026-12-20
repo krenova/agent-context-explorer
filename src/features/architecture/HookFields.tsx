@@ -8,6 +8,7 @@ import { DEFAULT_RULE, type GNode, type HookEvent, type HookRule, type HookType 
 import { toModelSettings, type ConnectionSettings } from '../connections/useConnection'
 import { runInSandbox } from '../hooks/sandbox'
 import { Field } from './Field'
+import { TIPS } from './tips'
 
 const INTRO: Record<HookType, string> = {
   llm: 'A second model call answers one yes/no question. It costs an API call, and the same input can get a different verdict.',
@@ -50,7 +51,7 @@ export function HookFields({ node, set, conn }: { node: GNode; set: (p: Partial<
       <label className="flex items-center gap-2 text-sm">
         <input type="checkbox" checked={!node.disabled} onChange={(e) => set({ disabled: !e.target.checked })} /> Hook is on
       </label>
-      <Field label="Type">
+      <Field label="Type" tip={TIPS.hookType}>
         <select className="field" value={type} onChange={(e) => changeType(e.target.value as HookType)}>
           <option value="llm">LLM judge</option>
           <option value="rule">Rule (deterministic)</option>
@@ -58,7 +59,7 @@ export function HookFields({ node, set, conn }: { node: GNode; set: (p: Partial<
         </select>
       </Field>
       <p className="text-sm text-zinc-500">{INTRO[type]}</p>
-      <Field label="When it runs">
+      <Field label="When it runs" tip={TIPS.hookWhen}>
         <select className="field" value={event} onChange={(e) => changeEvent(e.target.value as HookEvent)}>
           {EVENTS_FOR[type].map((ev) => <option key={ev} value={ev}>{EVENT_LABEL[ev]}</option>)}
         </select>
@@ -66,10 +67,10 @@ export function HookFields({ node, set, conn }: { node: GNode; set: (p: Partial<
 
       {type === 'llm' && (
         <>
-          <Field label="Question the judge answers" hint="Phrase it so that YES means it is fine.">
+          <Field label="Question the judge answers" tip={TIPS.hookQuestion} hint="Phrase it so that YES means it is fine.">
             <textarea className="field min-h-20" value={node.question ?? ''} onChange={(e) => set({ question: e.target.value })} />
           </Field>
-          <Field label="Judge model" hint="Leave empty to use the same model as the agent.">
+          <Field label="Judge model" tip={TIPS.judgeModel} hint="Leave empty to use the same model as the agent.">
             <input className="field font-mono" value={node.judgeModel ?? ''} onChange={(e) => set({ judgeModel: e.target.value })} />
           </Field>
         </>
@@ -96,7 +97,7 @@ export function HookFields({ node, set, conn }: { node: GNode; set: (p: Partial<
             </label>
           )}
           {CAN_INJECT.includes(event) && (
-            <Field label={event === 'turn_start' ? 'Add to the message' : 'Add to the tool result'} hint="Added when the check passes. The inspector shows it in the next API call. Leave empty to add nothing.">
+            <Field label={event === 'turn_start' ? 'Add to the message' : 'Add to the tool result'} tip={TIPS.hookInject} hint="Added when the check passes. The inspector shows it in the next API call. Leave empty to add nothing.">
               <textarea className="field min-h-16" value={rule.inject ?? ''} onChange={(e) => setRule({ inject: e.target.value })} />
             </Field>
           )}
@@ -105,10 +106,10 @@ export function HookFields({ node, set, conn }: { node: GNode; set: (p: Partial<
 
       {type === 'code' && (
         <>
-          <Field label="Code" hint={CODE_HELP}>
+          <Field label="Code" tip={TIPS.hookCode} hint={CODE_HELP}>
             <textarea className="field min-h-48 font-mono text-xs" spellCheck={false} wrap="off" value={node.code ?? ''} onChange={(e) => set({ code: e.target.value })} />
           </Field>
-          <Field label="If the code throws an error or takes too long">
+          <Field label="If the code throws an error or takes too long" tip={TIPS.hookOnError}>
             <select className="field" value={node.onError ?? 'pass'} onChange={(e) => set({ onError: e.target.value as 'pass' | 'fail' })}>
               <option value="pass">Skip the hook and show a warning</option>
               <option value="fail">Count it as failed</option>
@@ -117,7 +118,7 @@ export function HookFields({ node, set, conn }: { node: GNode; set: (p: Partial<
         </>
       )}
 
-      <Field label="If it fails" hint={event === 'output'
+      <Field label="If it fails" tip={TIPS.hookOnFail} hint={event === 'output'
         ? 'Retry sends the reason back to the agent (up to 2 times). Block replaces the answer. Warn only records it.'
         : event === 'turn_start' ? 'Retry and Block both stop the message before any API call. Warn only records it.'
         : event === 'tool_call' ? 'Retry and Block both stop the tool; the agent is told why. Warn only records it.'

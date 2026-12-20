@@ -435,6 +435,13 @@ the selected turn visited them. Drag from a node's edge to another node to add a
 variables) and Level 8 (For and Against in parallel, a Join, then a Judge). In the replay, a scripted reply can carry
 `_for: "text"` so parallel branches each get their own reply whatever order they ask in.
 
+### Option tips (built)
+
+Every option that needs more than its label has an ⓘ (`shared/Tip.tsx`): hover, tap or press Enter to open, Escape or
+a click elsewhere to close. It is a span with role="button", so it can sit inside a `<label>` without taking the label's
+click. The texts live in `features/architecture/tips.ts` (two or three sentences, then "See it: Level N"); Settings has
+tips on Max tokens, Thinking and Effort.
+
 ### Front page (built)
 
 `src/features/home/Home.tsx`, from mock-up A. Shown on the first visit (localStorage `ace-seen-home`), and again from the

@@ -1,4 +1,5 @@
 import { useState } from 'react'
+import { Tip } from '../../shared/Tip'
 import { runLoop } from '../../engine/loop'
 import { McpClient, type McpExchange, type McpTool } from '../../engine/mcp/client'
 import { PRESETS, type CallRecord } from '../../engine/providers'
@@ -18,11 +19,11 @@ export function GenerationSettings({ conn }: { conn: ReturnType<typeof useConnec
   return (
     <section className="grid gap-4">
         <div className="grid gap-3 sm:grid-cols-3">
-          <label className="grid gap-1 text-sm">Max tokens
+          <label className="grid gap-1 text-sm"><span className="flex items-center">Max tokens<Tip label="About max tokens">The most tokens the model may write in one reply, thinking included. A reply that hits it is cut off. This is per API call; the token limit on an agent is a budget for a whole run.</Tip></span>
             <input className="field font-mono" inputMode="numeric" placeholder={s.protocol === 'anthropic-messages' ? 'default 4096' : 'provider default'}
               value={s.maxTokens} onChange={(e) => set({ maxTokens: e.target.value.replace(/\D/g, '') })} />
           </label>
-          <label className="grid gap-1 text-sm">Thinking
+          <label className="grid gap-1 text-sm"><span className="flex items-center">Thinking<Tip label="About thinking">Whether the model reasons before it answers (Anthropic format only). Adaptive lets the model decide how much. Thinking tokens are billed as output, and you can read the thinking in the step list and inspector.</Tip></span>
             <select className="field" value={s.thinking} disabled={s.protocol !== 'anthropic-messages'}
               onChange={(e) => set({ thinking: e.target.value as typeof s.thinking })}>
               <option value="">Provider default</option>
@@ -31,7 +32,7 @@ export function GenerationSettings({ conn }: { conn: ReturnType<typeof useConnec
               <option value="disabled">disabled</option>
             </select>
           </label>
-          <label className="grid gap-1 text-sm">Effort
+          <label className="grid gap-1 text-sm"><span className="flex items-center">Effort<Tip label="About effort">How hard the model works: low is quicker and cheaper with fewer tool calls, high and max think longer. Try the same question at low and high and compare the calls.</Tip></span>
             <select className="field" value={s.effort} onChange={(e) => set({ effort: e.target.value as typeof s.effort })}>
               <option value="">Provider default</option>
               <option value="low">low</option>

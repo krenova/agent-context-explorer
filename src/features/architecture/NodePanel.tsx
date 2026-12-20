@@ -4,6 +4,8 @@ import { BUILTIN_TOOLS } from '../../engine/tools/registry'
 import { OpenFile } from '../../shared/OpenFile'
 import { TOOL_LABELS, type Architecture } from './useArchitecture'
 import { Field } from './Field'
+import { TIPS } from './tips'
+import { Tip } from '../../shared/Tip'
 import { HookFields } from './HookFields'
 import type { ConnectionSettings } from '../connections/useConnection'
 
@@ -13,8 +15,8 @@ function Num({ value, min = 0, onChange }: { value: number; min?: number; onChan
   return <input className="field" type="number" min={min} value={value} onChange={(e) => onChange(Math.max(min, parseInt(e.target.value, 10) || 0))} />
 }
 
-function Section({ title, children }: { title: string; children: React.ReactNode }) {
-  return <div className="grid gap-3 border-t border-zinc-100 pt-4 dark:border-zinc-800"><div className="label">{title}</div>{children}</div>
+function Section({ title, children, tip }: { title: string; children: React.ReactNode; tip?: React.ReactNode }) {
+  return <div className="grid gap-3 border-t border-zinc-100 pt-4 dark:border-zinc-800"><div className="label flex items-center">{title}{tip && <Tip label={`About ${title}`}>{tip}</Tip>}</div>{children}</div>
 }
 
 function MemoryLimits({ node, set }: { node: GNode; set: (p: Partial<GNode>) => void }) {
@@ -25,9 +27,9 @@ function MemoryLimits({ node, set }: { node: GNode; set: (p: Partial<GNode>) => 
   const isAgent = node.kind === 'agent'
   return (
     <>
-      {node.kind !== 'step' && <Section title="Memory">
+      {node.kind !== 'step' && <Section title="Memory" tip={TIPS.memory}>
         {isAgent && (
-          <Field label="Between tasks" hint="The orchestrator hands this agent a task each time it delegates. Fresh means it starts empty every time.">
+          <Field label="Between tasks" tip={TIPS.betweenTasks} hint="The orchestrator hands this agent a task each time it delegates. Fresh means it starts empty every time.">
             <select className="field" value={m.betweenTasks} onChange={(e) => setM({ betweenTasks: e.target.value as MemorySettings['betweenTasks'] })}>
               <option value="fresh">Start fresh every task</option>
               <option value="remember_last">Remember the last few tasks</option>
@@ -39,7 +41,7 @@ function MemoryLimits({ node, set }: { node: GNode; set: (p: Partial<GNode>) => 
         )}
         {!isAgent && (
           <>
-            <Field label="What the orchestrator remembers of the conversation" hint="Applied to the history before each turn. A tool call is never separated from its result.">
+            <Field label="What the orchestrator remembers of the conversation" tip={TIPS.strategy} hint="Applied to the history before each turn. A tool call is never separated from its result.">
               <select className="field" value={m.strategy} onChange={(e) => setM({ strategy: e.target.value as MemorySettings['strategy'] })}>
                 <option value="all">Everything</option>
                 <option value="last_n">Only the last few turns</option>
@@ -48,16 +50,16 @@ function MemoryLimits({ node, set }: { node: GNode; set: (p: Partial<GNode>) => 
               </select>
             </Field>
             {(m.strategy === 'last_n' || m.strategy === 'summarise') && (
-              <Field label={m.strategy === 'summarise' ? 'Recent turns kept word for word' : 'Turns kept'}><Num value={m.turns} min={1} onChange={(n) => setM({ turns: n })} /></Field>
+              <Field label={m.strategy === 'summarise' ? 'Recent turns kept word for word' : 'Turns kept'} tip={TIPS.turns}><Num value={m.turns} min={1} onChange={(n) => setM({ turns: n })} /></Field>
             )}
-            {m.strategy === 'token_budget' && <Field label="Token budget" hint="Oldest turns are dropped first. The newest turn is always kept."><Num value={m.tokens} min={100} onChange={(n) => setM({ tokens: n })} /></Field>}
+            {m.strategy === 'token_budget' && <Field label="Token budget" tip={TIPS.tokenBudget} hint="Oldest turns are dropped first. The newest turn is always kept."><Num value={m.tokens} min={100} onChange={(n) => setM({ tokens: n })} /></Field>}
           </>
         )}
       </Section>}
-      <Section title="Limits per run (0 = none)">
-        <Field label="API calls" hint="Always applies. The run stops with a message when it is reached."><Num value={l.maxApiCalls} min={1} onChange={(n) => setL({ maxApiCalls: n })} /></Field>
-        <Field label="Tool calls"><Num value={l.maxToolCalls} onChange={(n) => setL({ maxToolCalls: n })} /></Field>
-        <Field label="Total tokens (input + output)"><Num value={l.maxTokens} onChange={(n) => setL({ maxTokens: n })} /></Field>
+      <Section title="Limits per run (0 = none)" tip={TIPS.limits}>
+        <Field label="API calls" tip={TIPS.apiCalls} hint="Always applies. The run stops with a message when it is reached."><Num value={l.maxApiCalls} min={1} onChange={(n) => setL({ maxApiCalls: n })} /></Field>
+        <Field label="Tool calls" tip={TIPS.toolCalls}><Num value={l.maxToolCalls} onChange={(n) => setL({ maxToolCalls: n })} /></Field>
+        <Field label="Total tokens (input + output)" tip={TIPS.totalTokens}><Num value={l.maxTokens} onChange={(n) => setL({ maxTokens: n })} /></Field>
       </Section>
     </>
   )
@@ -71,7 +73,7 @@ function varNames(nodes: GNode[]): string[] {
 function SaveAs({ node, set }: { node: GNode; set: (p: Partial<GNode>) => void }) {
   const bad = !!node.saveAs?.trim() && !VAR_NAME.test(node.saveAs.trim())
   return (
-    <Field label="Save as variable" hint={bad ? 'Use letters, digits and _ only.' : 'Optional. Keeps what this passes on, so a later agent node can use it as {{name}} in its instructions or template.'}>
+    <Field label="Save as variable" tip={TIPS.saveAs} hint={bad ? 'Use letters, digits and _ only.' : 'Optional. Keeps what this passes on, so a later agent node can use it as {{name}} in its instructions or template.'}>
       <input className="field font-mono" placeholder="e.g. plan" value={node.saveAs ?? ''} onChange={(e) => set({ saveAs: e.target.value })} />
     </Field>
   )
@@ -93,7 +95,7 @@ function Arrows({ node, nodes, set }: { node: GNode; nodes: GNode[]; set: (p: Pa
     set({ next: [...links, { id: `L${k}`, to: to.id, ...(router ? { route: `route_${k}`, routeDesc: '' } : {}) }] })
   }
   return (
-    <Section title={router ? `Routes (${links.length})` : fork ? `Branches (${links.length})` : `Arrows out (${links.length})`}>
+    <Section title={router ? `Routes (${links.length})` : fork ? `Branches (${links.length})` : `Arrows out (${links.length})`} tip={router ? TIPS.routes : fork ? TIPS.branches : TIPS.arrows}>
       <p className="text-xs text-zinc-500">{router
         ? 'The router makes one API call: the model reads the text and replies with a route name. A route without a name is used when the reply matches none.'
         : fork ? 'Every arrow is a branch. All branches start at the same time with the same text, and each must lead to a Join.'
@@ -177,7 +179,7 @@ export function NodePanel({ arch, node, conn }: { arch: Architecture; node: GNod
       {node.kind === 'user' && flow && (
         <>
           <p className="text-sm text-zinc-500">Start: each message you type enters the workflow here, and the app follows the arrows. The app decides what runs next, not the model (except at a router).</p>
-          <Field label="Most runs per message" hint="Loops are allowed. The run stops once agent nodes and routers have run this many times in all.">
+          <Field label="Most runs per message" tip={TIPS.maxSteps} hint="Loops are allowed. The run stops once agent nodes and routers have run this many times in all.">
             <Num value={node.maxSteps ?? DEFAULT_MAX_STEPS} min={1} onChange={(n) => set({ maxSteps: n })} />
           </Field>
         </>
@@ -187,25 +189,25 @@ export function NodePanel({ arch, node, conn }: { arch: Architecture; node: GNod
       {node.kind === 'end' && <p className="text-sm text-zinc-500">End: whatever arrives here is the answer you see in the chat. It is also what is kept in the conversation history for the next message.</p>}
 
       {node.kind !== 'user' && (
-        <Field label={node.kind === 'tool' ? 'Label' : 'Name'}>
+        <Field label={node.kind === 'tool' ? 'Label' : 'Name'} tip={node.kind === 'agent' ? TIPS.name : undefined}>
           <input className="field" value={node.title} onChange={(e) => set({ title: e.target.value })} />
         </Field>
       )}
 
       {node.kind === 'agent' && (
-        <Field label={flow ? 'Description its agent node sees' : 'Description the orchestrator sees'} hint={`This becomes the tool description. It decides when the ${flow ? 'agent node' : 'orchestrator'} delegates.`}>
+        <Field label={flow ? 'Description its agent node sees' : 'Description the orchestrator sees'} tip={TIPS.agentDesc} hint={`This becomes the tool description. It decides when the ${flow ? 'agent node' : 'orchestrator'} delegates.`}>
           <textarea className="field min-h-16" value={node.desc} onChange={(e) => set({ desc: e.target.value })} />
         </Field>
       )}
 
       {node.kind === 'router' && (
-        <Field label="Instructions for the router" hint="Sent with the list of routes. The model replies with one route name. {{name}} inserts a variable.">
+        <Field label="Instructions for the router" tip={TIPS.routerBody} hint="Sent with the list of routes. The model replies with one route name. {{name}} inserts a variable.">
           <textarea className="field min-h-20" value={node.body ?? ''} onChange={(e) => set({ body: e.target.value })} />
         </Field>
       )}
 
       {isHost && (
-        <Field label="System instructions" hint={node.kind === 'step' ? `{{name}} inserts a variable: ${varNames(nodes).map((v) => `{{${v}}}`).join(', ')}.` : undefined}>
+        <Field label="System instructions" tip={TIPS.system} hint={node.kind === 'step' ? `{{name}} inserts a variable: ${varNames(nodes).map((v) => `{{${v}}}`).join(', ')}.` : undefined}>
           <textarea className="field min-h-32" value={node.body ?? ''} onChange={(e) => set({ body: e.target.value })} />
         </Field>
       )}
@@ -213,7 +215,7 @@ export function NodePanel({ arch, node, conn }: { arch: Architecture; node: GNod
       {node.kind === 'orch' && (
         <label className="flex items-start gap-2 text-sm">
           <input type="checkbox" className="mt-1" checked={node.formatHint !== false} onChange={(e) => set({ formatHint: e.target.checked })} />
-          <span>Ask for formatted replies
+          <span>Ask for formatted replies<Tip label="About formatted replies">{TIPS.formatHint}</Tip>
             <span className="block text-xs text-zinc-500">Adds a short paragraph to the system prompt about Markdown, LaTeX maths and mermaid diagrams, which the chat can display. You can see it in the inspector.</span>
           </span>
         </label>
@@ -221,7 +223,7 @@ export function NodePanel({ arch, node, conn }: { arch: Architecture; node: GNod
 
       {node.kind === 'step' && (
         <Section title="What goes in and out">
-          <Field label="It receives" hint="The whole workflow means your message plus everything earlier agent nodes wrote in this turn, labelled by name.">
+          <Field label="It receives" tip={TIPS.input} hint="The whole workflow means your message plus everything earlier agent nodes wrote in this turn, labelled by name.">
             <select className="field" value={node.input ?? 'last'} onChange={(e) => set({ input: e.target.value as 'last' | 'all' | 'template', ...(e.target.value === 'template' && !node.inputTemplate ? { inputTemplate: 'Your message:\n{{input}}\n\nThe previous step wrote:\n{{last}}' } : {}) })}>
               <option value="last">What the previous node passed on</option>
               <option value="all">The whole workflow so far</option>
@@ -229,17 +231,17 @@ export function NodePanel({ arch, node, conn }: { arch: Architecture; node: GNod
             </select>
           </Field>
           {node.input === 'template' && (
-            <Field label="Template" hint={`Becomes the agent node's message. Variables: ${['last', ...varNames(nodes)].map((v) => `{{${v}}}`).join(', ')}. {{last}} is what the previous node passed on.`}>
+            <Field label="Template" tip={TIPS.template} hint={`Becomes the agent node's message. Variables: ${['last', ...varNames(nodes)].map((v) => `{{${v}}}`).join(', ')}. {{last}} is what the previous node passed on.`}>
               <textarea className="field min-h-24 font-mono text-xs" value={node.inputTemplate ?? ''} onChange={(e) => set({ inputTemplate: e.target.value })} />
             </Field>
           )}
-          <Field label="It passes on" hint="A checker or gate can pass on what it received, so its verdict only decides the arrow.">
+          <Field label="It passes on" tip={TIPS.passOn} hint="A checker or gate can pass on what it received, so its verdict only decides the arrow.">
             <select className="field" value={node.passOn ?? 'output'} onChange={(e) => set({ passOn: e.target.value as 'output' | 'input' })}>
               <option value="output">Its own answer</option>
               <option value="input">What it received (it only decides the arrow)</option>
             </select>
           </Field>
-          <Field label="Earlier turns" hint="Your earlier messages and the final answers, sent as history.">
+          <Field label="Earlier turns" tip={TIPS.sees} hint="Your earlier messages and the final answers, sent as history.">
             <select className="field" value={node.sees ?? 'conversation'} onChange={(e) => set({ sees: e.target.value as 'conversation' | 'turn' })}>
               <option value="conversation">Sees the earlier conversation</option>
               <option value="turn">Sees only this turn</option>
@@ -256,17 +258,17 @@ export function NodePanel({ arch, node, conn }: { arch: Architecture; node: GNod
 
       {node.kind === 'skill' && (
         <>
-          <Field label="Description" hint="Listed in the agent's instructions so it knows when to load the skill.">
+          <Field label="Description" tip={TIPS.skillDesc} hint="Listed in the agent's instructions so it knows when to load the skill.">
             <input className="field" value={node.desc} onChange={(e) => set({ desc: e.target.value })} />
           </Field>
-          <Field label="SKILL.md" hint="Sent to the model only when the agent calls load_skill.">
+          <Field label="SKILL.md" tip={TIPS.skillBody} hint="Sent to the model only when the agent calls load_skill.">
             <textarea className="field min-h-40 font-mono text-xs" value={node.body ?? ''} onChange={(e) => set({ body: e.target.value })} />
           </Field>
         </>
       )}
 
       {node.kind === 'tool' && (
-        <Field label="Built-in tool">
+        <Field label="Built-in tool" tip={TIPS.builtin}>
           <select className="field" value={node.builtin} onChange={(e) => set({ builtin: e.target.value, title: TOOL_LABELS[e.target.value] ?? e.target.value, desc: BUILTIN_TOOLS[e.target.value]?.description ?? '' })}>
             {Object.keys(BUILTIN_TOOLS).map((b) => <option key={b} value={b}>{TOOL_LABELS[b] ?? b} ({b})</option>)}
           </select>
@@ -275,30 +277,30 @@ export function NodePanel({ arch, node, conn }: { arch: Architecture; node: GNod
 
       {node.kind === 'mcp' && (
         <>
-          <Field label="Server URL" hint="Streamable HTTP. The server must allow calls from a web page (CORS).">
+          <Field label="Server URL" tip={TIPS.mcpUrl} hint="Streamable HTTP. The server must allow calls from a web page (CORS).">
             <input className="field font-mono" placeholder="https://example.com/mcp" value={node.url ?? ''} onChange={(e) => set({ url: e.target.value })} />
           </Field>
-          <Field label="Allowed tools" hint="Comma-separated names. Leave empty to allow all.">
+          <Field label="Allowed tools" tip={TIPS.mcpAllow} hint="Comma-separated names. Leave empty to allow all.">
             <input className="field font-mono" placeholder="sw_search, sw_get" value={node.allow ?? ''} onChange={(e) => set({ allow: e.target.value })} />
           </Field>
         </>
       )}
 
       {(node.kind === 'tool' || node.kind === 'mcp') && (
-        <Field label="Retries" hint="How many more times a failing call is tried. The model is told what failed and how many tries are left; after that the tool is switched off for the run.">
+        <Field label="Retries" tip={TIPS.retries} hint="How many more times a failing call is tried. The model is told what failed and how many tries are left; after that the tool is switched off for the run.">
           <Num value={node.retries ?? DEFAULT_RETRIES} onChange={(n) => set({ retries: n })} />
         </Field>
       )}
 
       {node.kind === 'kb' && (
         <>
-          <Field label="How the agent uses it" hint="Injected: the best passages are added to every message. Tool: the agent decides when to search.">
+          <Field label="How the agent uses it" tip={TIPS.kbMode} hint="Injected: the best passages are added to every message. Tool: the agent decides when to search.">
             <select className="field" value={node.kbMode ?? 'tool'} onChange={(e) => set({ kbMode: e.target.value as 'inject' | 'tool' })}>
               <option value="tool">A search tool the agent can call</option>
               <option value="inject">Injected into every message</option>
             </select>
           </Field>
-          <Field label="Passages returned"><Num value={node.topK ?? 3} min={1} onChange={(n) => set({ topK: n })} /></Field>
+          <Field label="Passages returned" tip={TIPS.topK}><Num value={node.topK ?? 3} min={1} onChange={(n) => set({ topK: n })} /></Field>
           <Docs node={node} set={set} />
         </>
       )}
@@ -306,7 +308,7 @@ export function NodePanel({ arch, node, conn }: { arch: Architecture; node: GNod
       {node.kind === 'hook' && <HookFields node={node} set={set} conn={conn} />}
 
       {(LEAF_KINDS.includes(node.kind) || (node.kind === 'agent' && flow)) && (
-        <Field label="Belongs to" hint="Or drag the node onto another agent on the canvas.">
+        <Field label="Belongs to" tip={TIPS.belongsTo} hint="Or drag the node onto another agent on the canvas.">
           <select className="field" value={node.parent ?? ''} onChange={(e) => set({ parent: e.target.value })}>
             {hosts.map((h) => <option key={h.id} value={h.id}>{h.title}</option>)}
           </select>
