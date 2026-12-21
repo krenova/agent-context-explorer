@@ -1,4 +1,4 @@
-// Workflows: the app, not the model, decides what runs next. Control moves along one-way arrows from
+// Flows: the app, not the model, decides what runs next. The simplest flow is Start → one agent node → End. Control moves along one-way arrows from
 // Start, through steps (each one a full agent with its own tools, skills, knowledge, hooks and sub-agents),
 // routers (one small model call that picks a route) and Parallel nodes (every branch runs at once until
 // a Join combines them), to End. Loops are allowed up to a step cap. Steps can save what they pass on
@@ -8,6 +8,7 @@ import type { WorkflowSpec } from '../setup/derive'
 import type { FlowLink, GNode } from '../setup/types'
 import type { LoopResult } from '../loop'
 import { runAgent, type RunContext } from './build'
+import { prepareHistory } from './memory'
 import { evalRule } from './rules'
 
 /** One thing that happened along the way, kept for the step list, the canvas path and the inspector. */
@@ -20,8 +21,10 @@ export interface WorkflowResult {
   /** Node ids in the order they ran, Start first and End last when the run finished. */
   path: string[]
   visits: FlowVisit[]
-  /** What to add to the conversation history: your message and the final answer. */
+  /** What to add to the conversation: your message and the final answer. */
   messages: Message[]
+  /** Each agent node's own history (what it received and everything it did), by node id, including this turn when it finished. */
+  memories: Record<string, Message[]>
   /** The workflow's variables at the end: input (your message) and every saveAs. */
   vars: Record<string, string>
 }
@@ -83,8 +86,9 @@ type Walk =
 
 export async function runWorkflow(
   wf: WorkflowSpec, ctx: RunContext,
-  opts: { userText: string; history: Message[] },
+  opts: { userText: string; memories?: Record<string, Message[]> },
 ): Promise<WorkflowResult> {
+  const memories: Record<string, Message[]> = { ...opts.memories }
   const start = wf.nodes[wf.startId].node
   const path = [start.id]
   const visits: FlowVisit[] = []
@@ -108,6 +112,7 @@ export async function runWorkflow(
       path.push(node.id)
       if (node.kind === 'end') return inBranch ? stop('error', `A parallel branch reached End before its Join.`) : { at: 'end', text: last }
       if (node.kind !== 'fork' && ++count > wf.maxSteps) return stop('limit', `the workflow ran ${wf.maxSteps} agent nodes and routers (the most allowed per message)`)
+      const fromStart = fromId === start.id
       fromId = node.id
 
       const runId = `flow:${node.id}#${++flowCounter}`
@@ -159,8 +164,18 @@ export async function runWorkflow(
       const base = entry.spec!
       const spec = /\{\{/.test(base.instructions) ? { ...base, instructions: fillVars(base.instructions, { ...vars, last }) } : base
       const input = stepInput(node, opts.userText, last, visits, vars)
-      const history = (node.sees ?? 'conversation') === 'conversation' ? opts.history : []
-      const r = await runAgent(spec, ctx, { history, userText: input, parent: { runId, toolCallId: 'step' } })
+      // Its memory: the node's own earlier exchanges, trimmed by its memory setting.
+      const own = memories[node.id] ?? []
+      const prep = await prepareHistory(own, base.memory, ctx)
+      if (prep.summaryCall) {
+        prep.summaryCall.meta = { agentId: node.id, agentName: node.title, runId: `${node.id}#memory`, historyLen: 0, purpose: 'memory_summary' }
+        ctx.onCall(prep.summaryCall)
+      }
+      if (prep.note) ctx.onEvent?.({ type: 'memory', agent: node.title, note: prep.note })
+      // Straight from Start with your message unchanged: the inspector calls it "Your message".
+      const fromYou = fromStart && input === opts.userText
+      const r = await runAgent(spec, ctx, { history: prep.messages, userText: input, memoryNote: prep.note, parent: { runId, toolCallId: fromYou ? 'step:user' : 'step' } })
+      if (r.stoppedBy === 'done') memories[node.id] = [...own, ...r.messages.slice(prep.messages.length)]
       if (r.stoppedBy !== 'done') {
         const why = r.stoppedBy === 'limit' ? (r.limitReason ?? 'a limit was reached') : (r.calls.at(-1)?.error?.message ?? 'it failed')
         ctx.onEvent?.({ type: 'flow_end', runId, ok: false, result: why })
@@ -183,6 +198,7 @@ export async function runWorkflow(
   const stoppedBy = w.at === 'stop' ? w.stoppedBy : 'done'
   return {
     output, stoppedBy, limitReason: w.at === 'stop' ? w.reason : undefined, path, visits, vars,
+    memories: stoppedBy === 'done' ? memories : { ...opts.memories },
     messages: stoppedBy === 'done' ? [{ role: 'user', parts: text(opts.userText) }, { role: 'assistant', parts: text(output) }] : [],
   }
 }

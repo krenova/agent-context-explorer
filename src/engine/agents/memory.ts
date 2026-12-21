@@ -44,6 +44,7 @@ export async function prepareHistory(history: Message[], mem: MemorySettings, su
     note: count(kept) < total ? `${label}: kept ${count(kept)} of ${total} earlier messages` : undefined,
   })
 
+  if (mem.strategy === 'none') return { messages: [], note: total ? `Memory (only this message): ${total} earlier messages left out` : undefined }
   if (mem.strategy === 'last_n') return done(turns.slice(-keepLast), `Memory (last ${keepLast} turns)`)
 
   if (mem.strategy === 'token_budget') {

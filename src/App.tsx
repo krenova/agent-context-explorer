@@ -16,7 +16,6 @@ import { SessionsMenu } from './features/sessions/SessionsMenu'
 import { PRESETS as ARCH_PRESETS, type Preset } from './engine/samples/presets'
 import { replaySample } from './engine/samples/replay'
 import { tidy } from './engine/setup/derive'
-import { isWorkflow } from './engine/setup/types'
 import { useLibrary } from './features/sessions/useLibrary'
 import { Home } from './features/home/Home'
 import { Logo } from './shared/Logo'
@@ -44,7 +43,7 @@ export default function App() {
   const lib = useLibrary({
     secrets: [conn.s.apiKey],
     current: () => ({ setup: arch.nodes, ...session.snapshot(), connection: { presetId: conn.s.presetId, protocol: conn.s.protocol, baseUrl: conn.s.baseUrl, model: conn.s.model } }),
-    onOpen: (s) => { arch.replace(s.setup); session.load(s.turns, s.history); setSelected(null); setOpen(false) },
+    onOpen: (s) => { arch.replace(s.setup); session.load(s.turns, s.history, s.memories); setSelected(null); setOpen(false) },
   })
   // Save the open session shortly after the architecture or the conversation changes.
   const { scheduleSave } = lib
@@ -55,8 +54,8 @@ export default function App() {
     if (!p.sample) return
     try {
       const setup = tidy(p.graph())
-      const { turns, history } = await replaySample(setup, p.sample)
-      await lib.addSession({ name: `Example · ${p.level} · ${p.name}`, setup, turns, history, presetId: p.id, example: true })
+      const { turns, history, memories } = await replaySample(setup, p.sample)
+      await lib.addSession({ name: `Example · ${p.level} · ${p.name}`, setup, turns, history, memories, presetId: p.id, example: true })
       setTab('chat')
     } catch (e) { alert(`The example could not be opened: ${(e as Error).message}`) }
   }
@@ -145,7 +144,7 @@ export default function App() {
         <div className="flex min-h-0 min-w-0 flex-1 flex-col gap-3">
         {preset && <LessonNotes key={lib.activeId} preset={preset} example={!!lib.activeMeta?.example} onArchitecture={() => setTab('arch')} />}
         <ChatPanel turns={session.turns} busy={session.busy} pending={session.pending} onStop={session.stop} selected={open ? current?.id ?? null : null} ready={ready}
-          onSend={session.send} onSelect={select} placeholder={isWorkflow(arch.nodes) ? 'Message the workflow' : undefined} />
+          onSend={session.send} onSelect={select} placeholder={(arch.nodes.filter((n) => n.kind === 'step').length > 1 || arch.nodes.some((n) => n.kind === 'router' || n.kind === 'fork')) ? 'Message the workflow' : undefined} />
         </div>
         {open && current && (wide
           ? (

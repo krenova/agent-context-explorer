@@ -1,6 +1,8 @@
 import { describe, expect, it } from 'vitest'
 import { runAgent, type RunContext } from '../agents/build'
-import { edgesOf, slug, specFromGraph, validate } from '../setup/derive'
+import { edgesOf, slug, validate } from '../setup/derive'
+import { specFromGraph } from './helpers'
+import { PRESETS } from '../samples/presets'
 import { sampleGraph } from '../setup/sample'
 import type { CallRecord, Connection } from '../providers'
 import { McpClient } from '../mcp/client'
@@ -31,11 +33,11 @@ describe('graph to agents', () => {
     expect(spec.subagents[0].mcp[0]).toMatchObject({ name: 'star_wars_mcp', url: 'https://swapi.build/mcp', allow: [] })
     expect(spec.subagents[1].builtins).toEqual(['calculator'])
     expect(validate(sampleGraph())).toEqual([])
-    expect(edgesOf(sampleGraph()).map((e) => e.kind).sort()).toEqual(['mcp', 'prompt', 'skill', 'skill', 'task', 'task', 'tool', 'tool'])
+    expect(edgesOf(sampleGraph()).map((e) => e.kind).sort()).toEqual(['flow', 'flow', 'mcp', 'skill', 'skill', 'task', 'task', 'tool', 'tool'])
   })
   it('validates', () => {
-    const g = sampleGraph().filter((n) => n.kind !== 'orch')
-    expect(validate(g)).toContain('There is no orchestrator.')
+    const g = sampleGraph().filter((n) => n.kind !== 'end')
+    expect(validate(g)).toContain('There is no End.')
     expect(slug('Star Wars agent!')).toBe('star_wars_agent')
   })
 })
@@ -144,8 +146,9 @@ const mk = (id: string, kind: GNode['kind'], parent?: string): GNode => ({ id, k
 
 describe('tidy never overlaps', () => {
   it('sample', () => expect(anyOverlap(tidy(sampleGraph()))).toBe(false))
+  it('every built-in architecture', () => { for (const p of PRESETS) expect(anyOverlap(tidy(p.graph())), p.id).toBe(false) })
   it('a big graph: 5 orchestrator items, 4 agents with 0 to 5 items each', () => {
-    const g: GNode[] = [mk('user', 'user'), mk('orch', 'orch')]
+    const g: GNode[] = [mk('user', 'user'), mk('orch', 'step')]
     for (let i = 0; i < 5; i++) g.push(mk(`o${i}`, i % 2 ? 'skill' : 'tool', 'orch'))
     for (let a = 0; a < 4; a++) {
       g.push(mk(`A${a}`, 'agent', 'orch'))

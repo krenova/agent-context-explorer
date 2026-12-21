@@ -15,6 +15,8 @@ export interface StoredSession {
   setup: GNode[]
   turns: Turn[]
   history: Message[]
+  /** Each agent node's own history, by node id. Older sessions have none. */
+  memories?: Record<string, Message[]>
   connection?: SavedConnection
   /** Set when the session was opened from a built-in architecture; its lesson notes are shown with it. */
   presetId?: string
@@ -74,12 +76,12 @@ export function fromFile(f: SessionFile, now = Date.now()): StoredSession {
   const t = Date.parse(f.savedAt)
   return {
     id: makeId(), name: f.name, createdAt: now, updatedAt: Number.isFinite(t) ? Math.min(t, now) : now,
-    setup: f.setup, turns: f.turns, history: f.history, connection: f.connection,
+    setup: f.setup, turns: f.turns, history: f.history, memories: f.memories, connection: f.connection,
   }
 }
 
 export function toInput(s: StoredSession): SessionInput {
-  return { name: displayName(metaOf(s)), setup: s.setup, turns: s.turns, history: s.history, connection: s.connection }
+  return { name: displayName(metaOf(s)), setup: s.setup, turns: s.turns, history: s.history, memories: s.memories, connection: s.connection }
 }
 
 /** Removes the API key wherever it might appear before anything is stored. */

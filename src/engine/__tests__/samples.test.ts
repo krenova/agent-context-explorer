@@ -1,14 +1,16 @@
 import { describe, expect, it } from 'vitest'
 import { BLANKS, PRESETS, DEFAULT_PRESET, presetGraph } from '../samples/presets'
 import { replaySample, SAMPLE_URL } from '../samples/replay'
-import { specFromGraph, validate, workflowFromGraph } from '../setup/derive'
+import { validate, workflowFromGraph } from '../setup/derive'
+import { specFromGraph } from './helpers'
 import { flowPathOf } from '../tracing/live'
 
 describe('built-in architectures', () => {
   it('are all valid and have lesson notes', () => {
     for (const p of PRESETS) {
       expect(validate(p.graph()), p.id).toEqual([])
-      expect(specFromGraph(p.graph()) ?? workflowFromGraph(p.graph()), p.id).toBeTruthy()
+      expect(workflowFromGraph(p.graph()), p.id).toBeTruthy()
+      expect(p.graph().some((n) => (n.kind as string) === 'orch'), p.id).toBe(false)
       expect(p.lookFor.length, p.id).toBeGreaterThan(0)
     }
     expect(presetGraph('nope')).toEqual(presetGraph(DEFAULT_PRESET))
@@ -117,11 +119,12 @@ describe('built-in architectures', () => {
     expect(judge).toContain('patient, instant help')
     expect(judge).toContain('skip that struggle')
   })
-  it('offers a blank agent and a blank workflow to build from', () => {
-    const [agent, wf] = BLANKS.map((b) => b.graph())
-    expect(validate(agent)).toEqual([])
-    expect(specFromGraph(agent)?.subagents).toEqual([])
-    expect(workflowFromGraph(wf)).toBeTruthy()
-    expect(validate(wf).join(' ')).toMatch(/Start has no arrow/)
+  it('offers one blank to build from: Start, an agent node, End', () => {
+    expect(BLANKS).toHaveLength(1)
+    const g = BLANKS[0].graph()
+    expect(validate(g)).toEqual([])
+    expect(g.map((n) => n.kind).sort()).toEqual(['end', 'step', 'user'])
+    expect(specFromGraph(g)?.subagents).toEqual([])
+    expect(workflowFromGraph(g)).toBeTruthy()
   })
 })

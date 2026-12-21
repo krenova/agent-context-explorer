@@ -29,7 +29,7 @@ export interface Step {
   kind: StepKind
   /** The agent this step belongs to. */
   agent: string
-  /** 0 for the orchestrator, 1 for its sub-agents, and so on. */
+  /** 0 for a flow node, 1 for its agent's own steps, 2 for its sub-agents, and so on. */
   depth: number
   title: string
   /** Thinking text, tool arguments, the task given to a sub-agent, or the hook's verdict. */
@@ -42,15 +42,17 @@ export interface Step {
 
 export interface LiveState {
   steps: Step[]
-  /** The orchestrator's answer as it is being written. */
+  /** The answer as it is being written: the text of the agent node that is running now. */
   draft: string
+  /** Runs of agent nodes (their text is the draft), as opposed to sub-agents and judges. */
+  top: Record<string, true>
   depthOf: Record<string, number>
   agentOf: Record<string, string>
   /** callId → runId, and the run's purpose. */
   callRun: Record<string, { runId: string; purpose?: string }>
 }
 
-export const emptyLive = (): LiveState => ({ steps: [], draft: '', depthOf: {}, agentOf: {}, callRun: {} })
+export const emptyLive = (): LiveState => ({ steps: [], draft: '', top: {}, depthOf: {}, agentOf: {}, callRun: {} })
 
 const short = (v: unknown, n = 400) => { const s = typeof v === 'string' ? v : JSON.stringify(v); return s.length > n ? `${s.slice(0, n)}…` : s }
 
@@ -83,8 +85,10 @@ export function applyLive(s: LiveState, e: LiveEvent, now = Date.now()): LiveSta
     case 'call_start': {
       const runId = e.meta?.runId ?? e.callId
       const depth = e.meta?.parentRunId ? (s.depthOf[e.meta.parentRunId] ?? 0) + 1 : (s.depthOf[runId] ?? 0)
+      // An agent node's own run: started by the flow, not by another agent's tool call.
+      const isTop = !e.meta?.parentRunId || e.meta.parentRunId.startsWith('flow:')
       return {
-        ...s, steps,
+        ...s, steps, top: isTop ? { ...s.top, [runId]: true } : s.top,
         depthOf: { ...s.depthOf, [runId]: depth },
         agentOf: { ...s.agentOf, [runId]: e.meta?.agentName ?? 'Agent' },
         callRun: { ...s.callRun, [e.callId]: { runId, purpose: e.meta?.purpose } },
@@ -103,7 +107,7 @@ export function applyLive(s: LiveState, e: LiveEvent, now = Date.now()): LiveSta
         return { ...s, steps }
       }
       close(i)
-      if (e.delta.kind === 'text' && depth === 0) return { ...s, steps, draft: s.draft + e.delta.text }
+      if (e.delta.kind === 'text' && s.top[run.runId]) return { ...s, steps, draft: s.draft + e.delta.text }
       return { ...s, steps }
     }
     case 'call_end': {
@@ -114,8 +118,8 @@ export function applyLive(s: LiveState, e: LiveEvent, now = Date.now()): LiveSta
         return { ...s, steps }
       }
       // Text written before a tool call is a remark on the way, not the answer: keep it as a step.
-      if (run && !run.purpose && (s.depthOf[run.runId] ?? 0) === 0 && e.toolCalls > 0 && s.draft.trim()) {
-        add({ id: `${e.callId}:note`, kind: 'note', agent: s.agentOf[run.runId] ?? '', depth: 0, title: s.draft.trim(), detail: '', status: 'done' })
+      if (run && !run.purpose && s.top[run.runId] && e.toolCalls > 0 && s.draft.trim()) {
+        add({ id: `${e.callId}:note`, kind: 'note', agent: s.agentOf[run.runId] ?? '', depth: s.depthOf[run.runId] ?? 0, title: s.draft.trim(), detail: '', status: 'done' })
         return { ...s, steps, draft: '' }
       }
       return { ...s, steps }
@@ -148,12 +152,12 @@ export function applyLive(s: LiveState, e: LiveEvent, now = Date.now()): LiveSta
         steps[i] = { ...steps[i], detail: `${e.reason ? `${verdict}: ${e.reason}` : verdict}${added}${how}`, status: e.pass || e.onFail === 'warn' ? 'done' : 'error', endedAt: now }
       }
       // A rejected answer is rewritten, so the draft starts again.
-      return { ...s, steps, draft: !e.pass && e.onFail === 'retry' && (s.depthOf[e.runId] ?? 0) === 0 ? '' : s.draft }
+      return { ...s, steps, draft: !e.pass && e.onFail === 'retry' && s.top[e.runId] ? '' : s.draft }
     }
     case 'flow_start': {
       // A workflow step or router. Its own calls and tools appear nested under it.
       add({ id: `flow:${e.nodeId}:${e.runId}`, kind: 'flow', agent: e.name, depth: 0, title: `${e.kind === 'fork' || e.kind === 'join' ? '' : `${e.n} · `}${FLOW_TITLE[e.kind]}: ${e.name}`, detail: '' })
-      return { ...s, steps, depthOf: { ...s.depthOf, [e.runId]: 0 }, agentOf: { ...s.agentOf, [e.runId]: e.name } }
+      return { ...s, steps, draft: '', depthOf: { ...s.depthOf, [e.runId]: 0 }, agentOf: { ...s.agentOf, [e.runId]: e.name } }
     }
     case 'flow_end': {
       const i = lastIdx((x) => x.kind === 'flow' && x.id.endsWith(`:${e.runId}`))

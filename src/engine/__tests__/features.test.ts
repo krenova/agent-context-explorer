@@ -6,7 +6,7 @@ import { prepareHistory, splitTurns } from '../agents/memory'
 import { buildComponents } from '../inspection/components'
 import { runLoop, type LoopTool } from '../loop'
 import type { CallRecord, Connection, Message } from '../providers'
-import { specFromGraph } from '../setup/derive'
+import { specFromGraph } from './helpers'
 import { sampleGraph } from '../setup/sample'
 import { DEFAULT_MEMORY, type GNode } from '../setup/types'
 

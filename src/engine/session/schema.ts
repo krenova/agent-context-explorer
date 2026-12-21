@@ -25,8 +25,10 @@ export interface SessionFile {
   connection?: SavedConnection
   /** One record per user message, with every API call. Empty when only a setup is saved. */
   turns: Turn[]
-  /** The orchestrator's message history, so the conversation can carry on. */
+  /** The conversation: your messages and the final answers. (Older files: the orchestrator's history.) */
   history: Message[]
+  /** Each agent node's own history, by node id, so the conversation can carry on. Older files have none. */
+  memories?: Record<string, Message[]>
 }
 
 /** Several sessions in one file ("Download all"). */

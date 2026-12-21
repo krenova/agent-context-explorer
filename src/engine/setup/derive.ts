@@ -1,17 +1,10 @@
 import { BUILTIN_TOOLS } from '../tools/registry'
 import { hookProblem, hookReady } from '../agents/rules'
-import { DEFAULT_LIMITS, DEFAULT_MAX_STEPS, DEFAULT_MEMORY, DEFAULT_RETRIES, DEFAULT_RULE, FLOW_KINDS, FORMAT_HINT, HOST_KINDS, isWorkflow, VAR_NAME, type AgentSpec, type FlowCond, type GNode, type HookSpec } from './types'
+import { DEFAULT_LIMITS, DEFAULT_MAX_STEPS, DEFAULT_MEMORY, DEFAULT_RETRIES, DEFAULT_RULE, FLOW_KINDS, FORMAT_HINT, VAR_NAME, type AgentSpec, type FlowCond, type GNode, type HookSpec } from './types'
 
 export const slug = (s: string) => s.toLowerCase().replace(/[^a-z0-9]+/g, '_').replace(/^_+|_+$/g, '') || 'agent'
 
-/** Builds the runnable orchestrator (with its sub-agents) from the graph. Null if there is no orchestrator. */
-export function specFromGraph(nodes: GNode[]): AgentSpec | null {
-  const orch = nodes.find((n) => n.kind === 'orch')
-  if (!orch) return null
-  return hostSpec(nodes, orch)
-}
-
-/** Builds a runnable agent from any host node (the orchestrator, a sub-agent or a workflow step) and what is attached to it. */
+/** Builds a runnable agent from a host node (an agent node or a sub-agent) and what is attached to it. */
 export function hostSpec(nodes: GNode[], host: GNode): AgentSpec {
   const used = new Set<string>()
   const unique = (base: string, id: string) => {
@@ -26,10 +19,10 @@ export function hostSpec(nodes: GNode[], host: GNode): AgentSpec {
     return {
       id: n.id,
       name: n.title,
-      toolName: n.kind === 'orch' ? 'orchestrator' : unique(slug(n.title), n.id),
+      toolName: unique(slug(n.title), n.id),
       description: n.desc,
       instructions: n.body ?? '',
-      ...(n.kind === 'orch' && n.formatHint !== false ? { formatting: FORMAT_HINT } : {}),
+      ...(n.kind === 'step' && n.formatHint !== false ? { formatting: FORMAT_HINT } : {}),
       memory: { ...DEFAULT_MEMORY, ...n.memory },
       limits: { ...DEFAULT_LIMITS, ...n.limits },
       skills: kids.filter((k) => k.kind === 'skill').map((k) => ({ name: slug(k.title), description: k.desc, body: k.body ?? '' })),
@@ -59,7 +52,6 @@ export interface WorkflowSpec {
 }
 
 export function workflowFromGraph(nodes: GNode[]): WorkflowSpec | null {
-  if (!isWorkflow(nodes)) return null
   const start = nodes.find((n) => n.kind === 'user')
   const end = nodes.find((n) => n.kind === 'end')
   if (!start || !end) return null
@@ -86,30 +78,11 @@ export function linkLabel(from: GNode, l: { when?: FlowCond; route?: string }): 
 
 /** Problems that would stop a run or surprise the user. Shown on the canvas, not thrown. */
 export function validate(nodes: GNode[]): string[] {
-  if (isWorkflow(nodes)) return validateWorkflow(nodes)
-  const out: string[] = []
-  const orchs = nodes.filter((n) => n.kind === 'orch')
-  if (orchs.length !== 1) out.push(orchs.length === 0 ? 'There is no orchestrator.' : 'There is more than one orchestrator.')
-  const hosts = new Set(nodes.filter((n) => HOST_KINDS.includes(n.kind)).map((n) => n.id))
-  for (const n of nodes) {
-    if (n.kind === 'agent' && !n.desc.trim()) out.push(`${n.title} has no description, so the orchestrator will not know when to use it.`)
-    if (n.kind === 'mcp' && !(n.url ?? '').startsWith('http')) out.push(`${n.title} has no server URL.`)
-    if (n.kind === 'tool' && (!n.builtin || !BUILTIN_TOOLS[n.builtin])) out.push(`${n.title} is not a known built-in tool.`)
-    if (n.kind === 'kb' && !(n.docs ?? []).length) out.push(`${n.title} has no documents yet.`)
-    if (n.kind === 'hook' && !n.disabled) { const p = hookProblem(n); if (p) out.push(`${n.title} ${p}`) }
-    if (n.parent && !hosts.has(n.parent)) out.push(`${n.title} is attached to something that no longer exists.`)
-    if (['skill', 'tool', 'mcp', 'agent', 'kb', 'hook'].includes(n.kind) && !n.parent) out.push(`${n.title} is not attached to an agent.`)
-  }
-  return out
-}
-
-function validateWorkflow(nodes: GNode[]): string[] {
   const out: string[] = []
   const ids = new Set(nodes.map((n) => n.id))
   const byId = new Map(nodes.map((n) => [n.id, n]))
   const ends = nodes.filter((n) => n.kind === 'end')
-  if (ends.length !== 1) out.push(ends.length === 0 ? 'The workflow has no End.' : 'The workflow has more than one End.')
-  if (nodes.some((n) => n.kind === 'orch')) out.push('A workflow cannot also have an orchestrator. Use an agent node, and give it sub-agents if it should delegate.')
+  if (ends.length !== 1) out.push(ends.length === 0 ? 'There is no End.' : 'There is more than one End.')
   // The step a node belongs to: its parent, or its parent's parent for a sub-agent's tools.
   const stepOf = (n: GNode): GNode | undefined => {
     let p = n.parent ? byId.get(n.parent) : undefined
@@ -134,7 +107,7 @@ function validateWorkflow(nodes: GNode[]): string[] {
   for (const n of nodes) {
     const links = n.next ?? []
     if (links.some((l) => !ids.has(l.to))) out.push(`${n.title} has an arrow to something that no longer exists.`)
-    if (n.kind === 'step' && !links.length) out.push(`${n.title} has no arrow out, so the workflow would stop there.`)
+    if (n.kind === 'step' && !links.length) out.push(`${n.title} has no arrow out, so the run would stop there. Draw an arrow to End or to the next node.`)
     if ((n.kind === 'step' || n.kind === 'user') && links.filter((l) => !l.when).length > 1) out.push(`${n.title} has more than one arrow without a condition; only the first is ever taken. Give the others a condition.`)
     if ((n.kind === 'step' || n.kind === 'user') && links.length > 1 && !links.some((l) => !l.when)) out.push(`${n.title} has no default arrow ("otherwise"), so the workflow stops if no condition holds.`)
     if (n.kind === 'router') {
@@ -145,6 +118,7 @@ function validateWorkflow(nodes: GNode[]): string[] {
     if (n.kind === 'hook' && !n.disabled) { const p = hookProblem(n); if (p) out.push(`${n.title} ${p}`) }
     if (n.kind === 'kb' && !(n.docs ?? []).length) out.push(`${n.title} has no documents yet.`)
     if (n.kind === 'mcp' && !(n.url ?? '').startsWith('http')) out.push(`${n.title} has no server URL.`)
+    if (n.kind === 'tool' && (!n.builtin || !BUILTIN_TOOLS[n.builtin])) out.push(`${n.title} is not a known built-in tool.`)
     if (['skill', 'tool', 'mcp', 'kb', 'hook', 'agent'].includes(n.kind) && !stepOf(n)) out.push(`${n.title} is not attached to an agent node.`)
     if (n.kind === 'agent' && !n.desc.trim()) out.push(`${n.title} has no description, so its agent node will not know when to use it.`)
     if (n.kind === 'fork') {
@@ -182,9 +156,6 @@ export interface GEdge {
 /** The lines drawn between nodes. Most interactions are two-way, so most edges have arrows at both ends. */
 export function edgesOf(nodes: GNode[]): GEdge[] {
   const out: GEdge[] = []
-  const user = nodes.find((n) => n.kind === 'user')
-  const orch = nodes.find((n) => n.kind === 'orch')
-  if (user && orch) out.push({ id: 'e-user', source: user.id, target: orch.id, kind: 'prompt', label: 'prompt ⇄ respond', arrows: 'both' })
   const ids = new Set(nodes.map((n) => n.id))
   for (const n of nodes) for (const l of n.next ?? []) {
     if (ids.has(l.to)) out.push({ id: `f-${n.id}-${l.id}`, source: n.id, target: l.to, kind: 'flow', label: linkLabel(n, l), arrows: 'forward' })
@@ -247,45 +218,9 @@ export function freeSpot(nodes: GNode[], x: number, y: number): { x: number; y: 
   return p
 }
 
-/**
- * Default positions, built so that nothing overlaps:
- * the orchestrator's own items sit in a row at the top, the sub-agents form a column below that row,
- * each sub-agent has its own items stacked to its right, and the orchestrator and user are centred on the column.
- */
-export function tidy(nodes: GNode[]): GNode[] {
-  if (isWorkflow(nodes)) return tidyWorkflow(nodes)
-  const pos = new Map<string, { x: number; y: number }>()
-  const orch = nodes.find((n) => n.kind === 'orch')
-  const user = nodes.find((n) => n.kind === 'user')
-  const agents = nodes.filter((n) => n.kind === 'agent')
-  const ORCH_X = 400
-  const AGENT_X = ORCH_X + NODE_W + 160
-  const KID_X = AGENT_X + NODE_W + 100
-  const STEP = NODE_H + GAP
-  const own = orch ? nodes.filter((n) => n.parent === orch.id && n.kind !== 'agent') : []
-
-  let top = 60
-  own.forEach((k, i) => pos.set(k.id, { x: ORCH_X + i * (NODE_W + 40), y: top }))
-  if (own.length) top += NODE_H + 100
-
-  let y = top
-  for (const a of agents) {
-    const kids = nodes.filter((k) => k.parent === a.id)
-    const height = Math.max(NODE_H, kids.length * STEP - GAP)
-    pos.set(a.id, { x: AGENT_X, y: y + (height - NODE_H) / 2 })
-    kids.forEach((k, j) => pos.set(k.id, { x: KID_X, y: y + j * STEP }))
-    y += height + 70
-  }
-  const bottom = Math.max(top + NODE_H, y - 70)
-  const oy = Math.max(top, Math.round((top + bottom) / 2 - NODE_H / 2))
-  if (orch) pos.set(orch.id, { x: ORCH_X, y: oy })
-  if (user) pos.set(user.id, { x: 40, y: oy })
-  return nodes.map((n) => ({ ...n, ...(pos.get(n.id) ?? {}) }))
-}
-
 /** Workflow layout: Start on the left, then one column per arrow distance from Start; End in the last column.
  *  Nodes in the same column stack downwards, and a step's tools, skills and the like sit under it. */
-function tidyWorkflow(nodes: GNode[]): GNode[] {
+export function tidy(nodes: GNode[]): GNode[] {
   const byId = new Map(nodes.map((n) => [n.id, n]))
   const start = nodes.find((n) => n.kind === 'user')
   const end = nodes.find((n) => n.kind === 'end')
@@ -314,25 +249,46 @@ function tidyWorkflow(nodes: GNode[]): GNode[] {
   let last = Math.max(0, ...depth.values())
   for (const n of nodes) if (n.kind !== 'end' && n.kind !== 'user' && FLOW_KINDS.includes(n.kind) && !depth.has(n.id)) depth.set(n.id, ++last)
   if (end) depth.set(end.id, last + 1)
-  const COL = NODE_W + 160
-  const Y = 120
   const pos = new Map<string, { x: number; y: number }>()
+  const ROW = NODE_H + 90
+  const STEP = NODE_H + GAP
+  const kidsOf = (id: string) => nodes.filter((k) => k.parent === id)
+  // A sub-agent: its own parts stacked to its right, its own sub-agents under those.
+  const placeAgent = (id: string, x: number, y: number, dry: boolean): { w: number; h: number } => {
+    if (!dry) pos.set(id, { x, y })
+    const kids = kidsOf(id)
+    const leaves = kids.filter((k) => k.kind !== 'agent')
+    leaves.forEach((k, j) => { if (!dry) pos.set(k.id, { x: x + NODE_W + 100, y: y + j * STEP }) })
+    let h = Math.max(NODE_H, leaves.length * STEP - GAP), w = leaves.length ? 2 * NODE_W + 100 : NODE_W
+    let ay = y + h + 40
+    for (const a of kids.filter((k) => k.kind === 'agent')) { const r = placeAgent(a.id, x + NODE_W + 100, ay, dry); w = Math.max(w, NODE_W + 100 + r.w); ay += r.h + 40; h = ay - 40 - y }
+    return { w, h }
+  }
+  // An agent node: its own parts (tools, skills, knowledge, hooks) in a row above it, its sub-agents straight under it.
+  const anyParts = nodes.some((n) => FLOW_KINDS.includes(n.kind) && kidsOf(n.id).some((k) => k.kind !== 'agent'))
+  const place = (id: string, x: number, y: number, dry: boolean): { w: number; h: number } => {
+    const kids = kidsOf(id)
+    const leaves = kids.filter((k) => k.kind !== 'agent')
+    const hy = anyParts ? y + ROW : y
+    if (!dry) pos.set(id, { x, y: hy })
+    leaves.forEach((k, i) => { if (!dry) pos.set(k.id, { x: x + i * (NODE_W + 40), y }) })
+    let w = Math.max(NODE_W, leaves.length * (NODE_W + 40) - 40)
+    let ay = hy + ROW
+    for (const a of kids.filter((k) => k.kind === 'agent')) { const r = placeAgent(a.id, x, ay, dry); w = Math.max(w, r.w); ay += r.h + 60 }
+    return { w, h: Math.max(hy + NODE_H, ay - 60) - y }
+  }
+  // Columns are as wide as their widest node with its parts.
+  const cols = Math.max(0, ...depth.values()) + 1
+  const width = Array.from({ length: cols }, () => NODE_W)
+  for (const n of nodes) { const d = depth.get(n.id); if (d !== undefined) width[d] = Math.max(width[d], place(n.id, 0, 0, true).w) }
+  const colX = width.map((_, d) => 40 + width.slice(0, d).reduce((t, w) => t + w + 160, 0))
   const cursor = new Map<number, number>()
   for (const n of nodes) {
     const d = depth.get(n.id)
     if (d === undefined) continue
-    const x = 40 + d * COL
-    let y = cursor.get(d) ?? Y
-    pos.set(n.id, { x, y })
-    y += NODE_H
-    // Everything attached to the step, sub-agents' own tools included, in a column under it.
-    const under: { id: string }[] = []
-    const collect = (id: string) => { for (const k of nodes.filter((k) => k.parent === id)) { under.push({ id: k.id }); collect(k.id) } }
-    collect(n.id)
-    const step = NODE_H + GAP * 3
-    under.forEach((k, j) => pos.set(k.id, { x, y: y + 110 + j * step }))
-    if (under.length) y += 110 + under.length * step - GAP * 3
-    cursor.set(d, y + 120)
+    const y = cursor.get(d) ?? 60
+    const r = place(n.id, colX[d], y, false)
+    cursor.set(d, y + r.h + 120)
   }
   return nodes.map((n) => ({ ...n, ...(pos.get(n.id) ?? {}) }))
 }

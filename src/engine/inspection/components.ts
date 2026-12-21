@@ -51,7 +51,7 @@ export function buildComponents(call: CallRecord, prev: CallRecord | undefined, 
   if (userMsg) {
     const texts = userMsg.parts.flatMap((p) => (p.type === 'text' ? [p.text] : []))
     const isKb = (t: string) => t.startsWith('<knowledge name="')
-    const title = call.meta?.note ?? (call.meta?.parentToolCallId === 'step' ? 'Message from the workflow' : call.meta?.parentRunId ? 'Task from orchestrator' : 'Your message')
+    const title = call.meta?.note ?? (call.meta?.parentToolCallId === 'step:user' || !call.meta?.parentRunId ? 'Your message' : call.meta.parentToolCallId === 'step' ? 'Message from the previous node' : 'Task from its agent node')
     add({ id: 'user', kind: 'user', title, field: `messages[${historyLen}]`, content: texts.filter((t) => !isKb(t)).join('\n'), isNew: first })
     texts.filter(isKb).forEach((t, i) => {
       add({ id: `knowledge-${i}`, kind: 'knowledge', title: `Knowledge injected: ${t.match(/^<knowledge name="([^"]*)"/)?.[1] ?? ''}`, field: `messages[${historyLen}]`, content: t, isNew: first })

@@ -8,9 +8,9 @@ export const TIPS = {
   formatHint: 'Adds one paragraph telling the model the chat can show Markdown, LaTeX and diagrams. It costs a few tokens on every call; switch it off to see the bare prompt.',
 
   // Memory
-  memory: 'The model remembers nothing between calls: the app resends the conversation each time. These settings choose how much of it is resent. Shorter history is cheaper but the agent forgets more.',
+  memory: 'The model remembers nothing between calls: the app resends earlier exchanges each time. Each agent node keeps its own: what it received and everything it did. These settings choose how much is resent. Shorter history is cheaper but the agent forgets more.',
   betweenTasks: 'Each time the parent delegates, the sub-agent gets a task. Fresh: it starts with only that task. Remember: earlier tasks and its answers are sent too, so it can build on them.',
-  strategy: 'Everything resends the whole conversation. Last N turns drops older turns. Token budget drops the oldest turns until the history fits. Summarise replaces old turns with a short summary written by an extra API call. See it: the history items in the inspector.',
+  strategy: 'Everything resends all of this node’s earlier exchanges. Nothing sends only the current message, which suits a checker or a one-off task. Last N turns drops older turns. Token budget drops the oldest turns until the history fits. Summarise replaces old turns with a short summary written by an extra API call. See it: the history items in the inspector.',
   turns: 'One turn is your message and the final answer. Older turns are dropped (or summarised) before the call is made.',
   tokenBudget: 'An estimate of how many tokens of history may be sent. The oldest turns go first; your newest message is always kept.',
 
@@ -25,7 +25,6 @@ export const TIPS = {
   input: 'What the agent node receives as its message. The previous text: only what came along the arrow. The whole workflow: your message plus everything earlier nodes wrote, labelled. A template: you write the message yourself with {{variables}}. See it: Level 5 (whole workflow) and Level 7 (template).',
   template: 'The exact message this agent node receives. {{input}} is your message, {{last}} is what came along the arrow, and any name saved by an earlier node is filled in too. See it: Level 7, the Writer’s call.',
   passOn: 'What goes along the arrow to the next node. A checker or gate can pass on what it received, so its own reply only decides which arrow to take. See it: Level 5, the Critic.',
-  sees: 'Whether this node gets your earlier messages and the final answers as history. Only this turn keeps it focused and cheaper; the conversation lets it build on earlier answers.',
   saveAs: 'Gives what this node passes on a name, so any later node can use it, not just the next one. Write {{name}} in a later node’s instructions or template and the app pastes the text in before the call. See it: Level 7 saves {{plan}} and {{totals}}.',
   routerBody: 'Sent with the list of routes. The router makes one small API call and the model replies with a route name only, so only the chosen branch runs. See it: Level 6, the first call of each turn.',
   arrows: 'Checked from top to bottom on what this node wrote. The first arrow whose condition holds is taken; an arrow with no condition is the default (“otherwise”). Drag from a node’s edge to draw one. See it: Level 5.',

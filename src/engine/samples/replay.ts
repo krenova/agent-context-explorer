@@ -1,10 +1,8 @@
 // Replays a preset's recorded example through the real engine. The only fake part is the provider:
 // it returns the scripted replies in order. Tools, skills, knowledge search and hooks all really run,
 // so the turns look exactly like ones made with a key.
-import { runAgent } from '../agents/build'
-import { prepareHistory } from '../agents/memory'
 import type { CallRecord, Connection, Message } from '../providers'
-import { specFromGraph, workflowFromGraph } from '../setup/derive'
+import { workflowFromGraph } from '../setup/derive'
 import { runWorkflow } from '../agents/workflow'
 import type { GNode } from '../setup/types'
 import { applyLive, emptyLive } from '../tracing/live'
@@ -31,13 +29,14 @@ function toSse(reply: ScriptedReply): string {
   return ev.map((e) => `data: ${JSON.stringify(e)}\n\n`).join('') + 'data: [DONE]\n\n'
 }
 
-export async function replaySample(graph: GNode[], script: SampleScript): Promise<{ turns: Turn[]; history: Message[] }> {
-  const spec = specFromGraph(graph)
-  const wf = spec ? null : workflowFromGraph(graph)
-  if (!spec && !wf) throw new ScriptMismatch('The architecture has no orchestrator and is not a workflow.')
+export async function replaySample(graph: GNode[], script: SampleScript): Promise<{ turns: Turn[]; history: Message[]; memories: Record<string, Message[]> }> {
+  const wf = workflowFromGraph(graph)
+  if (!wf) throw new ScriptMismatch('The architecture has no Start or no End.')
   const conn: Connection = { protocol: 'openai-chat', baseUrl: SAMPLE_URL, apiKey: '', stream: true }
   const turns: Turn[] = []
   let history: Message[] = []
+  let memories: Record<string, Message[]> = {}
+  const first = wf.nodes[wf.startId].node.next?.[0]?.to ?? ''
   let clock = Date.parse('2026-01-12T09:00:00Z')
 
   for (const [ti, t] of script.turns.entries()) {
@@ -62,19 +61,9 @@ export async function replaySample(graph: GNode[], script: SampleScript): Promis
     let live = emptyLive()
     const ctx = { conn, model: SAMPLE_MODEL, fetchImpl }
     const run = { ...ctx, mcpPool: new Map(), taskMemory: new Map(), warnings, onCall: (c: CallRecord) => calls.push(c), onEvent: (e: Parameters<typeof applyLive>[1]) => { live = applyLive(live, e) } }
-    let r: { output: string; stoppedBy: Turn['stoppedBy']; limitReason?: string }
-    let historyLen = history.length
-    if (wf) {
-      const w = await runWorkflow(wf, run, { userText: t.user, history })
-      if (w.stoppedBy === 'done') history = [...history, ...w.messages]
-      r = w
-    } else {
-      const prep = await prepareHistory(history, spec!.memory, ctx)
-      historyLen = prep.messages.length
-      const a = await runAgent(spec!, run, { history: prep.messages, userText: t.user, memoryNote: prep.note })
-      if (a.stoppedBy === 'done') history = [...history, ...a.messages.slice(historyLen)]
-      r = a
-    }
+    const historyLen = memories[first]?.length ?? 0
+    const r = await runWorkflow(wf, run, { userText: t.user, memories })
+    if (r.stoppedBy === 'done') { history = [...history, ...r.messages]; memories = r.memories }
     if (next !== t.replies.length) throw new ScriptMismatch(`Turn ${ti + 1} used ${next} of its ${t.replies.length} recorded replies.`)
     if (r.stoppedBy !== 'done') throw new ScriptMismatch(`Turn ${ti + 1} did not finish (${r.stoppedBy}${r.limitReason ? `: ${r.limitReason}` : ''}).`)
     const durationMs = 1200 + calls.length * 900
@@ -84,5 +73,5 @@ export async function replaySample(graph: GNode[], script: SampleScript): Promis
       steps: live.steps.map((s) => ({ ...s, status: s.status === 'running' ? 'done' as const : s.status })),
     })
   }
-  return { turns, history }
+  return { turns, history, memories }
 }

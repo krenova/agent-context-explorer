@@ -305,7 +305,7 @@ One JSON file, downloaded from the session list (the ↓ next to a session) and 
 ```
 
 - `setup` is the whole graph: every node with its settings and canvas position (so the layout travels with it, including knowledge-base documents).
-- `turns` holds every API call exactly as recorded; `history` is the orchestrator's messages, so a conversation can carry on.
+- `turns` holds every API call exactly as recorded; `history` is the conversation (your messages and the final answers) and `memories` is each agent node's own history by node id, so a conversation can carry on. Older files have only `history` (the orchestrator's messages); it becomes the converted node's memory.
 - **Never saved:** API keys. The key is also scrubbed from the text if it ever appeared in a message. A test checks this.
 - **On open:** the file is checked in `session/io.ts` (`parseSession`); damaged or foreign files give a clear message. The setup, turns and history are restored; the user's own connection and key are left alone.
 - **Download all** writes every session into one file: `{"format": "agent-context-explorer-sessions", "version": 1, "savedAt": "…", "sessions": [ …session files… ]}`. **Open file** reads either kind (`parseSessions`) and adds the sessions next to the ones already there, so nothing is overwritten. Older files without a `name` still open.
@@ -320,7 +320,7 @@ The frontend is the current prototype ported to React components:
 
 - **Visual style:** Tailwind and shadcn/ui in the OptionsLens style: zinc neutrals, one accent
   colour, segmented tabs, Outfit headings.
-- **Architecture tab (built):** a React Flow canvas. Drag nodes to move them; drag a skill, tool or MCP node onto another agent to move it there; **+ Add** opens a menu of parts grouped by job (Flow in workflows, Delegate, Abilities, Context and checks), each with one line on what it does, and a search box; click a part to add it to the selected agent or step, or drag it onto the canvas (`AddMenu.tsx`). Round trips (prompt and respond, task and result, call and result for tools, solid, and MCP, dotted, load and inject for skills, dashed) are drawn as two curved arrows that form a small loop (`RoundTripEdge.tsx`), so they never look like a one-way workflow arrow. The side panel edits the selected node: name, description, instructions, SKILL.md text, MCP URL and allowed tools, built-in tool, parent. **Architectures** opens Start from scratch (a blank agent or a blank workflow), the built-in and saved architectures, **Config** shows the agent setup the graph produces, and **Tidy** and **Fit** arrange the view. Nodes used by the selected turn are marked and the rest fade. The graph is saved in `localStorage`. Warnings (no orchestrator, an agent without a description, an MCP node without a URL) show above the canvas.
+- **Architecture tab (built):** a React Flow canvas. Drag nodes to move them; drag a skill, tool or MCP node onto another agent to move it there; **+ Add** opens a menu of parts grouped by job (Flow in workflows, Delegate, Abilities, Context and checks), each with one line on what it does, and a search box; click a part to add it to the selected agent or step, or drag it onto the canvas (`AddMenu.tsx`). Round trips (prompt and respond, task and result, call and result for tools, solid, and MCP, dotted, load and inject for skills, dashed) are drawn as two curved arrows that form a small loop (`RoundTripEdge.tsx`), so they never look like a one-way workflow arrow. The side panel edits the selected node: name, description, instructions, SKILL.md text, MCP URL and allowed tools, built-in tool, parent. **Architectures** opens Start from scratch (Blank: Start, one agent node, End), the built-in and saved architectures, **Config** shows the agent setup the graph produces, and **Tidy** and **Fit** arrange the view. Nodes used by the selected turn are marked and the rest fade. The graph is saved in `localStorage`. Warnings (no End, a node with no arrow out, an agent without a description, an MCP node without a URL) show above the canvas. Tidy lays the flow out in columns; an agent node's own parts sit in a row above it and its sub-agents straight under it, each with its parts to its right.
 - **Tabs:** Conversation (chat, turn list, inspector) and Architecture (React Flow canvas,
   palette, node panel with memory, limits, retries and hooks).
 - **Connections:** a new **Connections** panel holds the provider, key and model settings, with a
@@ -346,7 +346,7 @@ Thinking text: a **Show thinking** switch on the Connection tab (on by default) 
 
 Answers in the chat are rendered as Markdown (`src/shared/markdown/Markdown.tsx`): GitHub-flavoured Markdown (tables, task lists, code blocks), LaTeX maths with KaTeX (`$…$`, `$$…$$`, and `\(…\)` / `\[…\]`, which are converted), and mermaid diagrams from ```` ```mermaid ```` blocks. Mermaid is large, so it loads only when the first diagram appears; diagrams are drawn once the answer has finished streaming, follow light and dark mode, and have a "Show mermaid source" link. Raw HTML in an answer is shown as text, never run, and mermaid runs in strict mode, so an answer cannot run code on the page (where the API key lives).
 
-The orchestrator node has **Ask for formatted replies** (on by default). It adds a short paragraph to the orchestrator's system prompt about Markdown, LaTeX and mermaid; it is visible in the inspector like the rest of the prompt. Sub-agents do not get it, because only the orchestrator talks to the user.
+Every agent node has **Ask for formatted replies** (on by default). It adds a short paragraph to the node's system prompt about Markdown, LaTeX and mermaid; it is visible in the inspector like the rest of the prompt. Sub-agents do not get it, because they answer an agent node, not you.
 
 ### Settings (built)
 
@@ -406,15 +406,20 @@ tab loses nothing.
 
 ### Workflows (built)
 
-An architecture is either an orchestrator with sub-agents or a workflow: a directed graph the app walks itself (a
-workflow step can still have sub-agents, so one step can be a small orchestrator). Adding a Step, Router, Parallel,
-Join or End node turns the canvas into a workflow (`isWorkflow`). Nodes:
+Every architecture is a flow: a directed graph from Start to End that the app walks itself. The smallest is
+Start → one agent node → End, which is what Levels 1 to 4 are. There is no separate orchestrator: an orchestrator is
+an agent node with sub-agents, and any agent node can have them. Older setups with an `orch` node are converted when
+they are opened (`setup/unify.ts`: the orchestrator becomes an agent node with the same id, arrows from Start and to a
+new End are added, and an old session's history becomes that node's memory). Nodes:
 
 - **Start** (the user node): the message enters here. Holds the step cap (`maxSteps`, default 10).
 - **Agent node** (kind `step`; called Step before): one agent run (instructions, tools, skills, knowledge, MCP, hooks, and sub-agents of its own, so a step can
   be a small orchestrator). Options: what goes in (the previous text, the user message plus everything written so far,
   or a template with variables), what goes on (its own output, or the
-  text it was given, for checkers), and what it sees (the conversation so far, or only this turn).
+  text it was given, for checkers), Ask for formatted replies, and Memory. Each agent node keeps its own history (what it
+  received and everything it did, tool calls included), across turns and across loops in one turn; its memory setting
+  (everything, nothing, last N turns, token budget, summarise) trims a copy before each run. The old "Earlier turns:
+  only this turn" option became Memory: nothing.
 - **Router**: one non-streamed API call; the model replies with a route name (`readRoute`: exact, then contained,
   then the unnamed fallback route).
 - **Parallel** (kind `fork`): every arrow out starts at once with the same text (`Promise.all`). Each branch runs

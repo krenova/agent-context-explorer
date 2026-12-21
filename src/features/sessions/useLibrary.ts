@@ -10,6 +10,7 @@ import type { SavedConnection } from '../../engine/session/schema'
 import type { GNode } from '../../engine/setup/types'
 import type { Turn } from '../../engine/tracing/model'
 import { withDefaults } from '../architecture/useArchitecture'
+import { migrateSession } from '../../engine/setup/unify'
 import { idbAvailable, idbBackend } from './idb'
 import { heldIds, tryLock } from './locks'
 
@@ -17,7 +18,7 @@ const KEEP_KEY = 'ace-keep-sessions'
 const CHANNEL = 'ace-sessions'
 const SAVE_DELAY = 600
 
-export interface Current { setup: GNode[]; turns: Turn[]; history: Message[]; connection?: SavedConnection }
+export interface Current { setup: GNode[]; turns: Turn[]; history: Message[]; memories: Record<string, Message[]>; connection?: SavedConnection }
 
 interface Options {
   /** The API key and anything else that must never be stored. */
@@ -74,7 +75,7 @@ export function useLibrary(opts: Options) {
     const a = active.current
     if (!a) return
     const c = o.current.current()
-    const next: StoredSession = { ...a, setup: c.setup, turns: c.turns, history: c.history, connection: c.connection }
+    const next: StoredSession = { ...a, setup: c.setup, turns: c.turns, history: c.history, memories: c.memories, connection: c.connection }
     const fp = fingerprint(next)
     if (fp === lastSaved.current) return
     next.updatedAt = Date.now()
@@ -99,7 +100,8 @@ export function useLibrary(opts: Options) {
   /** Makes `s` the open session: takes its lock and shows it. */
   const show = useCallback(async (stored: StoredSession, lock: () => void) => {
     // Fill in fields older setups lack now, so opening a session does not count as a change.
-    const s = { ...stored, setup: withDefaults(stored.setup) }
+    const m = migrateSession(stored)
+    const s = { ...m, setup: withDefaults(m.setup) }
     // Reopening the same session keeps its lock.
     if (release.current !== lock) release.current?.()
     release.current = lock
@@ -219,9 +221,9 @@ export function useLibrary(opts: Options) {
     }),
 
     /** Adds a finished session (a recorded example) and opens it. */
-    addSession: busyGuard(async (s: { name: string; setup: GNode[]; turns: Turn[]; history: Message[]; presetId?: string; example?: boolean }) => {
+    addSession: busyGuard(async (s: { name: string; setup: GNode[]; turns: Turn[]; history: Message[]; memories?: Record<string, Message[]>; presetId?: string; example?: boolean }) => {
       await flush()
-      const stored: StoredSession = { ...newSession(s.setup), name: s.name, turns: s.turns, history: s.history, presetId: s.presetId, example: s.example }
+      const stored: StoredSession = { ...newSession(s.setup), name: s.name, turns: s.turns, history: s.history, memories: s.memories, presetId: s.presetId, example: s.example }
       await backend.current.put(stored)
       const lock = (await tryLock(stored.id)) ?? (() => {})
       await show(stored, lock)

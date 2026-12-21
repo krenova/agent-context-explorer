@@ -1,7 +1,8 @@
 import { useCallback, useEffect, useState } from 'react'
 import { DEFAULT_PRESET, presetGraph } from '../../engine/samples/presets'
 import { freeSpot, tidy } from '../../engine/setup/derive'
-import { DEFAULT_LIMITS, DEFAULT_MEMORY, FLOW_KINDS, HOST_KINDS, isWorkflow, type FlowLink, type GNode, type NodeKind } from '../../engine/setup/types'
+import { DEFAULT_LIMITS, DEFAULT_MEMORY, FLOW_KINDS, HOST_KINDS, type FlowLink, type GNode, type NodeKind } from '../../engine/setup/types'
+import { unify } from '../../engine/setup/unify'
 import { BUILTIN_TOOLS } from '../../engine/tools/registry'
 
 const KEY = 'ace-arch-v1'
@@ -9,18 +10,18 @@ const KEY = 'ace-arch-v1'
 function load(): GNode[] {
   try {
     const raw = JSON.parse(localStorage.getItem(KEY) ?? 'null') as GNode[] | null
-    if (Array.isArray(raw) && (raw.some((n) => n.kind === 'orch') || isWorkflow(raw))) return withDefaults(raw)
+    if (Array.isArray(raw) && raw.length) return withDefaults(raw)
   } catch { /* fall through to the sample */ }
   return tidy(presetGraph(DEFAULT_PRESET))
 }
 
-/** Older saved graphs lack the newer fields; fill them in so every node can be edited. */
+/** Older saved graphs lack the newer fields (or still have an orchestrator); bring them up to date so every node can be edited. */
 export function withDefaults(ns: GNode[]): GNode[] {
-  return ns.map((n) => HOST_KINDS.includes(n.kind)
+  return unify(ns).map((n) => HOST_KINDS.includes(n.kind)
     ? { ...n, memory: { ...DEFAULT_MEMORY, ...n.memory }, limits: { ...DEFAULT_LIMITS, ...n.limits } } : n)
 }
 
-const PREFIX: Record<NodeKind, string> = { user: 'U', orch: 'O', agent: 'A', skill: 'S', tool: 'T', mcp: 'M', kb: 'K', hook: 'H', step: 'P', router: 'R', end: 'E', fork: 'F', join: 'J' }
+const PREFIX: Record<NodeKind, string> = { user: 'U', agent: 'A', skill: 'S', tool: 'T', mcp: 'M', kb: 'K', hook: 'H', step: 'P', router: 'R', end: 'E', fork: 'F', join: 'J' }
 export const TOOL_LABELS: Record<string, string> = { calculator: 'Calculator', get_current_time: 'Clock' }
 
 function nextId(nodes: GNode[], kind: NodeKind) {
@@ -50,8 +51,8 @@ function defaults(kind: NodeKind, nodes: GNode[], id: string): Omit<GNode, 'x' |
       question: 'Is the answer accurate, on topic and free of anything harmful?', judgeModel: '',
     }
     case 'step': return {
-      id, kind, title: 'New agent', desc: 'An agent in the workflow.', input: 'last', passOn: 'output', sees: 'conversation',
-      body: 'You are one agent in a workflow. Do your part with the text you are given and reply with the result only.',
+      id, kind, title: 'New agent', desc: 'An agent in the flow.', input: 'last', passOn: 'output', memory: { ...DEFAULT_MEMORY }, limits: { ...DEFAULT_LIMITS },
+      body: 'You are a helpful assistant. Do your part with the text you are given and reply with the result only.',
     }
     case 'router': return {
       id, kind, title: 'Router', desc: 'Picks the next node.',
@@ -64,17 +65,6 @@ function defaults(kind: NodeKind, nodes: GNode[], id: string): Omit<GNode, 'x' |
   }
 }
 
-/** Where a new node goes: next to its host, on the first spot that does not touch another node. */
-function placeNear(host: GNode, kind: NodeKind, nodes: GNode[]) {
-  const kids = nodes.filter((n) => n.parent === host.id)
-  if (kind === 'agent') {
-    const agents = nodes.filter((n) => n.kind === 'agent')
-    return freeSpot(nodes, agents[0]?.x ?? host.x + 360, agents.length ? Math.max(...agents.map((a) => a.y)) + 140 : host.y)
-  }
-  if (host.kind === 'orch') return freeSpot(nodes, host.x + kids.filter((k) => k.kind !== 'agent').length * 240, host.y - 220)
-  return freeSpot(nodes, host.x + 300, host.y - 40 + kids.length * 100)
-}
-
 export function useArchitecture() {
   const [nodes, setNodes] = useState<GNode[]>(load)
   const [selectedId, setSelectedId] = useState<string | null>(null)
@@ -84,7 +74,7 @@ export function useArchitecture() {
 
   const update = useCallback((id: string, patch: Partial<GNode>) => setNodes((ns) => ns.map((n) => (n.id === id ? { ...n, ...patch } : n))), [])
 
-  /** Adds a node under `hostId` (agents always go under the orchestrator). Returns the new id. */
+  /** Adds a node: flow nodes stand alone, everything else goes under `hostId` (or the first agent node). Returns the new id. */
   const add = useCallback((kind: NodeKind, hostId?: string | null, at?: { x: number; y: number }) => {
     let created = ''
     setNodes((ns) => {
@@ -97,23 +87,13 @@ export function useArchitecture() {
         const pos = at ?? freeSpot(ns, Math.max(0, ...flow.map((n) => n.x)) + 290, flow[0]?.y ?? 120)
         return [...ns, { ...defaults(kind, ns, id), ...pos }]
       }
-      if (isWorkflow(ns)) {
-        // Leaves and sub-agents attach to the selected step or sub-agent, else to the first step.
-        const host = ns.find((n) => n.id === hostId && (n.kind === 'step' || n.kind === 'agent')) ?? ns.find((n) => n.kind === 'step')
-        if (!host) return ns
-        const id = nextId(ns, kind)
-        created = id
-        const kids = ns.filter((n) => n.parent === host.id)
-        return [...ns, { ...defaults(kind, ns, id), parent: host.id, ...(at ?? freeSpot(ns, host.x, host.y + 190 + kids.length * 104)) }]
-      }
-      const orch = ns.find((n) => n.kind === 'orch')
-      const chosen = ns.find((n) => n.id === hostId && HOST_KINDS.includes(n.kind))
-      const host = kind === 'agent' ? orch : chosen ?? orch
+      // Leaves and sub-agents attach to the selected agent node or sub-agent, else to the first agent node.
+      const host = ns.find((n) => n.id === hostId && HOST_KINDS.includes(n.kind)) ?? ns.find((n) => n.kind === 'step')
       if (!host) return ns
       const id = nextId(ns, kind)
       created = id
-      const pos = at ?? placeNear(host, kind, ns)
-      return [...ns, { ...defaults(kind, ns, id), parent: host.id, ...pos }]
+      const kids = ns.filter((n) => n.parent === host.id)
+      return [...ns, { ...defaults(kind, ns, id), parent: host.id, ...(at ?? freeSpot(ns, host.x, host.y + 190 + kids.length * 104)) }]
     })
     return created
   }, [])
@@ -121,7 +101,7 @@ export function useArchitecture() {
   const remove = useCallback((id: string) => {
     setNodes((ns) => {
       const target = ns.find((n) => n.id === id)
-      if (!target || target.kind === 'orch' || target.kind === 'user') return ns
+      if (!target || target.kind === 'user') return ns
       const doomed = new Set([id])
       let grew = true
       while (grew) { grew = false; for (const n of ns) if (n.parent && doomed.has(n.parent) && !doomed.has(n.id)) { doomed.add(n.id); grew = true } }

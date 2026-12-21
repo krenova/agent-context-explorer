@@ -1,8 +1,10 @@
-// The built-in architectures: a ladder from one persona to an orchestrator with sub-agents.
+// The built-in architectures: a ladder from one persona to workflows. Every one is a flow from Start to End;
+// Levels 1 to 4 have a single agent node, Levels 5 to 8 several.
 // Each has lesson notes (what to look for in the inspector), and most come with a recorded example
 // conversation: scripted model replies that the real engine replays, so it can be explored without a key.
 import { sampleGraph } from '../setup/sample'
 import { DEFAULT_LIMITS, DEFAULT_MEMORY, type GNode } from '../setup/types'
+import { unify } from '../setup/unify'
 
 /** One scripted model reply, in OpenAI chat-completions JSON (what the replay's fake provider returns). */
 export type ScriptedReply = Record<string, unknown>
@@ -32,9 +34,10 @@ const say = (text: string, thinking: string, u = usage(400, 80)): ScriptedReply 
 const call = (id: string, name: string, args: Record<string, unknown>, thinking: string, u = usage(400, 40)): ScriptedReply =>
   ({ model: 'sample-model', choices: [{ finish_reason: 'tool_calls', message: { content: null, reasoning_content: thinking, tool_calls: [{ id, type: 'function', function: { name, arguments: JSON.stringify(args) } }] } }], usage: u })
 
-const user = (): GNode => ({ id: 'user', kind: 'user', title: 'User', desc: 'You, typing in the chat.', x: 40, y: 260 })
+const user = (): GNode => ({ id: 'user', kind: 'user', title: 'You', desc: 'Your message starts the flow.', x: 40, y: 260 })
+/** The one agent node of Levels 1 to 4. unify() adds the arrows from Start and to End. */
 const orch = (body: string, extra: Partial<GNode> = {}): GNode => ({
-  id: 'orch', kind: 'orch', title: 'Orchestrator', desc: 'Receives your message and answers it.', body, x: 380, y: 260,
+  id: 'orch', kind: 'step', title: 'Orchestrator', input: 'last', passOn: 'output', desc: 'Receives your message and answers it.', body, x: 380, y: 260,
   memory: { ...DEFAULT_MEMORY }, limits: { ...DEFAULT_LIMITS }, ...extra,
 })
 
@@ -57,6 +60,7 @@ export const PRESETS: Preset[] = [
     id: 'persona', level: 'Level 1', name: 'Persona',
     summary: 'One agent with a character and no tools. The simplest possible agent: a system prompt and a conversation.',
     lookFor: [
+      'The canvas is the smallest flow: Start, one agent node, End. Your message goes to the agent node and its answer comes back to you. Every level is built from these parts.',
       'Open the first API call: it has only two parts, the system instructions and your message.',
       'Send a second message and open its call: the first exchange is now in the history. The model remembers nothing by itself; the app sends the history every time.',
       'Change the persona on the Architecture tab, ask the same question, and compare the two calls.',
@@ -94,7 +98,7 @@ export const PRESETS: Preset[] = [
       'Turn 2 says "that": the model can only work out what "that" means because turn 1 is in its history.',
     ],
     graph: () => [user(),
-      orch('You are a helpful assistant in a teaching demo. Use the calculator for any arithmetic and get_current_time for dates or times. Keep answers short.', { desc: 'Answers questions, using tools when it needs them.' }),
+      orch('You are a helpful assistant in a teaching demo. Use the calculator for any arithmetic and get_current_time for dates or times. Keep answers short.', { title: 'Assistant', desc: 'Answers questions, using tools when it needs them.' }),
       { id: 'T1', kind: 'tool', title: 'Calculator', desc: 'Arithmetic.', builtin: 'calculator', parent: 'orch', x: 300, y: 60 },
       { id: 'T2', kind: 'tool', title: 'Clock', desc: 'Current date and time.', builtin: 'get_current_time', parent: 'orch', x: 560, y: 60 },
     ],
@@ -126,7 +130,7 @@ export const PRESETS: Preset[] = [
       'Compare the input tokens of calls 1, 2 and 3: each loaded skill or passage makes the next call bigger.',
     ],
     graph: () => [user(),
-      orch('You are a course assistant in a teaching demo. Answer questions about the course using the course notes; search them before answering. Keep answers short.', { desc: 'Answers questions about the course.' }),
+      orch('You are a course assistant in a teaching demo. Answer questions about the course using the course notes; search them before answering. Keep answers short.', { title: 'Course assistant', desc: 'Answers questions about the course.' }),
       {
         id: 'S1', kind: 'skill', title: 'Brief writer', desc: 'Write answers as a two-line brief.',
         body: '# Brief writer\n\nWhen asked for a brief, answer in exactly two lines:\n1. The answer in one sentence.\n2. One line saying where it was found.',
@@ -150,6 +154,7 @@ export const PRESETS: Preset[] = [
     id: 'subagents', level: 'Level 4', name: 'Orchestrator and sub-agents',
     summary: 'An orchestrator that delegates calculations to a maths agent, with a rule that checks the answer. It shows nested calls and fresh context for each sub-agent.',
     lookFor: [
+      'An orchestrator is just an agent node with a sub-agent. Give any agent node a sub-agent and it can delegate.',
       'The orchestrator never sees the calculator. It sees a tool called maths_agent and writes it a task.',
       'The maths agent’s calls are nested under the orchestrator’s: they start with no history, only the task.',
       'The step list shows the hook “Answer length” running on the final answer with no API call: it is a rule.',
@@ -193,14 +198,14 @@ export const PRESETS: Preset[] = [
     graph: () => [
       { id: 'user', kind: 'user', title: 'You', desc: 'Your message starts the workflow.', x: 40, y: 120, maxSteps: 8, next: [{ id: 'L1', to: 'P1' }] },
       {
-        id: 'P1', kind: 'step', title: 'Writer', desc: 'Writes the explanation.', x: 330, y: 120, input: 'all', passOn: 'output', sees: 'conversation',
+        id: 'P1', kind: 'step', title: 'Writer', desc: 'Writes the explanation.', x: 330, y: 120, input: 'all', passOn: 'output',
         body: 'You write short, clear explanations for first-year students. If you are given feedback from a reviewer, rewrite your draft to fix it. Reply with the explanation only.',
         memory: { ...DEFAULT_MEMORY }, limits: { ...DEFAULT_LIMITS }, next: [{ id: 'L1', to: 'P2' }],
       },
       {
-        id: 'P2', kind: 'step', title: 'Critic', desc: 'Approves the draft or asks for changes.', x: 620, y: 120, input: 'last', passOn: 'input', sees: 'turn',
+        id: 'P2', kind: 'step', title: 'Critic', desc: 'Approves the draft or asks for changes.', x: 620, y: 120, input: 'last', passOn: 'input', memory: { ...DEFAULT_MEMORY, strategy: 'none' },
         body: 'You review an explanation written for a first-year student. If it uses jargon without explaining it, or is longer than three sentences, reply "REVISE:" followed by one line of feedback. Otherwise reply "APPROVED".',
-        memory: { ...DEFAULT_MEMORY }, limits: { ...DEFAULT_LIMITS },
+        limits: { ...DEFAULT_LIMITS },
         next: [{ id: 'L1', to: 'E1', when: { check: 'contains', value: 'APPROVED', caseSensitive: true } }, { id: 'L2', to: 'P1' }],
       },
       { id: 'E1', kind: 'end', title: 'End', desc: 'The answer you see.', x: 910, y: 120 },
@@ -249,13 +254,13 @@ export const PRESETS: Preset[] = [
         ],
       },
       {
-        id: 'P1', kind: 'step', title: 'Maths', desc: 'Calculations.', x: 620, y: 0, input: 'last', passOn: 'output', sees: 'turn',
+        id: 'P1', kind: 'step', title: 'Maths', desc: 'Calculations.', x: 620, y: 0, input: 'last', passOn: 'output', memory: { ...DEFAULT_MEMORY, strategy: 'none' },
         body: 'You answer calculation questions. Always use the calculator for arithmetic, then reply with the number and one short sentence.',
-        memory: { ...DEFAULT_MEMORY }, limits: { ...DEFAULT_LIMITS }, next: [{ id: 'L1', to: 'E1' }],
+        limits: { ...DEFAULT_LIMITS }, next: [{ id: 'L1', to: 'E1' }],
       },
       { id: 'T1', kind: 'tool', title: 'Calculator', desc: 'Arithmetic.', builtin: 'calculator', parent: 'P1', x: 620, y: -200 },
       {
-        id: 'P2', kind: 'step', title: 'Writer', desc: 'Short pieces of writing.', x: 620, y: 260, input: 'last', passOn: 'output', sees: 'conversation',
+        id: 'P2', kind: 'step', title: 'Writer', desc: 'Short pieces of writing.', x: 620, y: 260, input: 'last', passOn: 'output',
         body: 'You write what is asked, briefly and clearly.',
         memory: { ...DEFAULT_MEMORY }, limits: { ...DEFAULT_LIMITS }, next: [{ id: 'L1', to: 'E1' }],
       },
@@ -293,15 +298,15 @@ export const PRESETS: Preset[] = [
     graph: () => [
       { id: 'user', kind: 'user', title: 'You', desc: 'Your message starts the workflow.', x: 40, y: 120, maxSteps: 6, next: [{ id: 'L1', to: 'P1' }] },
       {
-        id: 'P1', kind: 'step', title: 'Planner', desc: 'Plans the trip.', x: 330, y: 120, input: 'last', passOn: 'output', sees: 'turn', saveAs: 'plan',
+        id: 'P1', kind: 'step', title: 'Planner', desc: 'Plans the trip.', x: 330, y: 120, input: 'last', passOn: 'output', memory: { ...DEFAULT_MEMORY, strategy: 'none' }, saveAs: 'plan',
         body: 'You plan school trips. Write a short day-by-day plan, then list every cost that needs working out, with the numbers. Do not do the sums.',
-        memory: { ...DEFAULT_MEMORY }, limits: { ...DEFAULT_LIMITS }, next: [{ id: 'L1', to: 'P2' }],
+        limits: { ...DEFAULT_LIMITS }, next: [{ id: 'L1', to: 'P2' }],
       },
       {
-        id: 'P2', kind: 'step', title: 'Budget', desc: 'Works out the costs with its team.', x: 620, y: 120, input: 'template', passOn: 'output', sees: 'turn', saveAs: 'totals',
+        id: 'P2', kind: 'step', title: 'Budget', desc: 'Works out the costs with its team.', x: 620, y: 120, input: 'template', passOn: 'output', memory: { ...DEFAULT_MEMORY, strategy: 'none' }, saveAs: 'totals',
         inputTemplate: 'Work out the costs in this plan:\n\n{{plan}}',
         body: 'You lead the budget. Delegate every calculation to the Maths agent in one task, then reply with each cost, the total and the cost per student.',
-        memory: { ...DEFAULT_MEMORY }, limits: { ...DEFAULT_LIMITS }, next: [{ id: 'L1', to: 'P3' }],
+        limits: { ...DEFAULT_LIMITS }, next: [{ id: 'L1', to: 'P3' }],
       },
       {
         id: 'A1', kind: 'agent', title: 'Maths agent', desc: 'Delegate any calculation. Returns the numbers only.', parent: 'P2', x: 620, y: 300,
@@ -310,7 +315,7 @@ export const PRESETS: Preset[] = [
       },
       { id: 'T1', kind: 'tool', title: 'Calculator', desc: 'Arithmetic.', builtin: 'calculator', parent: 'A1', x: 680, y: 420 },
       {
-        id: 'P3', kind: 'step', title: 'Writer', desc: 'Writes the note for parents.', x: 910, y: 120, input: 'template', passOn: 'output', sees: 'conversation',
+        id: 'P3', kind: 'step', title: 'Writer', desc: 'Writes the note for parents.', x: 910, y: 120, input: 'template', passOn: 'output',
         inputTemplate: 'Request:\n{{input}}\n\nPlan:\n{{plan}}\n\nCosts:\n{{totals}}',
         body: 'You write a short, friendly note for parents: the plan in three lines and the cost per student. Use Markdown.',
         memory: { ...DEFAULT_MEMORY }, limits: { ...DEFAULT_LIMITS }, next: [{ id: 'L1', to: 'E1' }],
@@ -349,18 +354,18 @@ export const PRESETS: Preset[] = [
       { id: 'user', kind: 'user', title: 'You', desc: 'Your message starts the workflow.', x: 40, y: 120, maxSteps: 6, next: [{ id: 'L1', to: 'F1' }] },
       { id: 'F1', kind: 'fork', title: 'Parallel', desc: 'Runs every branch at the same time.', x: 330, y: 120, next: [{ id: 'L1', to: 'P1' }, { id: 'L2', to: 'P2' }] },
       {
-        id: 'P1', kind: 'step', title: 'For', desc: 'Makes the case for.', x: 620, y: 0, input: 'last', passOn: 'output', sees: 'turn',
+        id: 'P1', kind: 'step', title: 'For', desc: 'Makes the case for.', x: 620, y: 0, input: 'last', passOn: 'output', memory: { ...DEFAULT_MEMORY, strategy: 'none' },
         body: 'You argue FOR the proposal in the message. Give your three strongest points in one short paragraph.',
-        memory: { ...DEFAULT_MEMORY }, limits: { ...DEFAULT_LIMITS }, next: [{ id: 'L1', to: 'J1' }],
+        limits: { ...DEFAULT_LIMITS }, next: [{ id: 'L1', to: 'J1' }],
       },
       {
-        id: 'P2', kind: 'step', title: 'Against', desc: 'Makes the case against.', x: 620, y: 260, input: 'last', passOn: 'output', sees: 'turn',
+        id: 'P2', kind: 'step', title: 'Against', desc: 'Makes the case against.', x: 620, y: 260, input: 'last', passOn: 'output', memory: { ...DEFAULT_MEMORY, strategy: 'none' },
         body: 'You argue AGAINST the proposal in the message. Give your three strongest points in one short paragraph.',
-        memory: { ...DEFAULT_MEMORY }, limits: { ...DEFAULT_LIMITS }, next: [{ id: 'L1', to: 'J1' }],
+        limits: { ...DEFAULT_LIMITS }, next: [{ id: 'L1', to: 'J1' }],
       },
       { id: 'J1', kind: 'join', title: 'Join', desc: 'Waits for every branch and combines them.', x: 910, y: 120, saveAs: 'views', next: [{ id: 'L1', to: 'P3' }] },
       {
-        id: 'P3', kind: 'step', title: 'Judge', desc: 'Weighs both sides.', x: 1200, y: 120, input: 'last', passOn: 'output', sees: 'conversation',
+        id: 'P3', kind: 'step', title: 'Judge', desc: 'Weighs both sides.', x: 1200, y: 120, input: 'last', passOn: 'output',
         body: 'You are given two opposing views. Weigh them fairly and give a balanced recommendation in at most four sentences.',
         memory: { ...DEFAULT_MEMORY }, limits: { ...DEFAULT_LIMITS }, next: [{ id: 'L1', to: 'E1' }],
       },
@@ -393,19 +398,15 @@ export const PRESETS: Preset[] = [
 ]
 
 /** Starting points with nothing in them, for building your own. */
+// Every preset is a flow: older-style graphs (one agent node, no arrows yet) get their arrows and End here.
+for (const p of PRESETS) { const g = p.graph; p.graph = () => unify(g()) }
+
+/** "Start from scratch": Start, one agent node, End. */
 export const BLANKS: { id: string; name: string; summary: string; graph: () => GNode[] }[] = [
   {
-    id: 'blank-agent', name: 'Blank agent',
-    summary: 'You and one orchestrator with plain instructions. Add tools, skills, knowledge, hooks and sub-agents.',
-    graph: () => [user(), orch('You are a helpful assistant. Keep answers short.')],
-  },
-  {
-    id: 'blank-workflow', name: 'Blank workflow',
-    summary: 'Just Start and End. Add agent nodes, routers and parallel branches, and draw the arrows yourself.',
-    graph: () => [
-      { id: 'user', kind: 'user', title: 'You', desc: 'Your message starts the workflow.', x: 40, y: 120, maxSteps: 10, next: [] },
-      { id: 'E1', kind: 'end', title: 'End', desc: 'The answer you see.', x: 620, y: 120 },
-    ],
+    id: 'blank', name: 'Blank',
+    summary: 'Start, one agent node with plain instructions, and End. Give it tools, skills, knowledge, hooks or sub-agents, or add more nodes and arrows.',
+    graph: () => unify([user(), orch('You are a helpful assistant. Keep answers short.', { id: 'P1', title: 'Assistant', desc: 'Answers your messages.' })]),
   },
 ]
 

@@ -34,7 +34,7 @@ describe('workflows', () => {
   it('follows arrows, loops while the condition fails, and ends', async () => {
     const p = provider(['draft 1', 'no', 'draft 2', 'ok'])
     const t = ctxWith(p.fetchImpl)
-    const r = await runWorkflow(workflowFromGraph(loop())!, t.ctx, { userText: 'hi', history: [] })
+    const r = await runWorkflow(workflowFromGraph(loop())!, t.ctx, { userText: 'hi' })
     expect(r.stoppedBy).toBe('done')
     expect(r.path).toEqual(['user', 'A', 'B', 'A', 'B', 'E'])
     expect(r.output).toBe('ok')
@@ -43,7 +43,7 @@ describe('workflows', () => {
   })
   it('stops at the step cap', async () => {
     const p = provider(Array(20).fill('no'))
-    const r = await runWorkflow(workflowFromGraph(loop(3))!, ctxWith(p.fetchImpl).ctx, { userText: 'hi', history: [] })
+    const r = await runWorkflow(workflowFromGraph(loop(3))!, ctxWith(p.fetchImpl).ctx, { userText: 'hi' })
     expect(r.stoppedBy).toBe('limit')
     expect(r.limitReason).toMatch(/3 agent nodes and routers/)
     expect(p.used()).toBe(3)
@@ -52,7 +52,7 @@ describe('workflows', () => {
   it('stops with a clear error when no arrow fits', async () => {
     const g = loop()
     g[2].next = [{ id: 'L1', to: 'E', when: { check: 'contains', value: 'OK' } }]
-    const r = await runWorkflow(workflowFromGraph(g)!, ctxWith(provider(['x', 'nope']).fetchImpl).ctx, { userText: 'hi', history: [] })
+    const r = await runWorkflow(workflowFromGraph(g)!, ctxWith(provider(['x', 'nope']).fetchImpl).ctx, { userText: 'hi' })
     expect(r.stoppedBy).toBe('error')
     expect(r.limitReason).toMatch(/No arrow out of B/)
   })
@@ -116,7 +116,7 @@ describe('workflows, phase 2', () => {
       return new Response(JSON.stringify(reply(key ? texts[key] : 'final')), { status: 200, headers: { 'content-type': 'application/json' } })
     }) as unknown as typeof fetch
     const t = ctxWith(fetchImpl)
-    const r = await runWorkflow(workflowFromGraph(par())!, t.ctx, { userText: 'hi', history: [] })
+    const r = await runWorkflow(workflowFromGraph(par().map((n) => ({ ...n, formatHint: false })))!, t.ctx, { userText: 'hi' })
     expect(r.stoppedBy).toBe('done')
     expect(most).toBe(2)
     expect(r.path[0]).toBe('user')
@@ -148,6 +148,6 @@ describe('workflows, phase 2', () => {
     expect(laid.J.x).toBeGreaterThan(laid.A2.x)
     expect(laid.A.x).toBe(laid.B.x)
     expect(laid.S.y).toBeGreaterThan(laid.A.y)
-    expect(laid.T.y).toBeGreaterThan(laid.S.y)
+    expect(laid.T.x).toBeGreaterThan(laid.S.x)
   })
 })

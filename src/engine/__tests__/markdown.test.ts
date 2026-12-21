@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { systemFor } from '../agents/build'
-import { specFromGraph } from '../setup/derive'
+import { specFromGraph } from './helpers'
 import { sampleGraph } from '../setup/sample'
 import { FORMAT_HINT } from '../setup/types'
 import { normaliseMath } from '../../shared/markdown/Markdown'
@@ -15,7 +15,7 @@ describe('markdown answers', () => {
     const spec = specFromGraph(sampleGraph())!
     expect(systemFor(spec)).toContain(FORMAT_HINT)
     expect(systemFor(spec.subagents[0])).not.toContain(FORMAT_HINT)
-    const off = specFromGraph(sampleGraph().map((n) => (n.kind === 'orch' ? { ...n, formatHint: false } : n)))!
+    const off = specFromGraph(sampleGraph().map((n) => (n.id === 'orch' ? { ...n, formatHint: false } : n)))!
     expect(systemFor(off)).not.toContain(FORMAT_HINT)
   })
 })

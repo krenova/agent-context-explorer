@@ -33,7 +33,7 @@ describe('session files', () => {
     const ok = JSON.parse(buildSession({ setup: sampleGraph(), turns: [], history: [] }))
     expect(() => parseSession(JSON.stringify({ ...ok, setup: [{ id: 1 }] }))).toThrow(/damaged/)
     expect(() => parseSession(JSON.stringify({ ...ok, version: 99 }))).toThrow(/newer/)
-    expect(() => parseSession(JSON.stringify({ ...ok, setup: ok.setup.filter((n: { kind: string }) => n.kind !== 'orch') }))).toThrow(/orchestrator/)
+    expect(() => parseSession(JSON.stringify({ ...ok, setup: ok.setup.filter((n: { kind: string }) => n.kind !== 'user') }))).toThrow(/no Start/)
   })
   it('accepts a setup-only file', () => {
     const s = parseSession(buildSession({ setup: sampleGraph(), turns: [], history: [] }))

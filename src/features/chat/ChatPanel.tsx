@@ -66,7 +66,7 @@ export function ChatPanel({ turns, busy, pending, onStop, selected, ready, onSen
         <div ref={end} />
       </div>
       <div className="flex gap-2 border-t border-zinc-100 p-3 dark:border-zinc-800">
-        <textarea className="field min-h-10 resize-none" rows={1} placeholder={placeholder ?? "Message the orchestrator"} value={text}
+        <textarea className="field min-h-10 resize-none" rows={1} placeholder={placeholder ?? "Message the agent"} value={text}
           onChange={(e) => setText(e.target.value)}
           onKeyDown={(e) => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); submit() } }} />
         <button className="btn shrink-0" disabled={busy || !ready || !text.trim()} onClick={submit}>Send</button>

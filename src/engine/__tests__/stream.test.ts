@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { runAgent, type RunContext } from '../agents/build'
 import { callModel, type Connection, type StreamDelta } from '../providers'
-import { specFromGraph } from '../setup/derive'
+import { specFromGraph } from './helpers'
 import { sampleGraph } from '../setup/sample'
 import { applyLive, emptyLive, liveStatus, type LiveEvent } from '../tracing/live'
 

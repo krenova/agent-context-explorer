@@ -8,12 +8,12 @@ export function scrub(text: string, secrets: string[]): string {
   return secrets.filter((s) => s.length >= 6).reduce((t, s) => t.split(s).join('•••'), text)
 }
 
-export interface SessionInput { name?: string; setup: GNode[]; turns: Turn[]; history: Message[]; connection?: SavedConnection }
+export interface SessionInput { name?: string; setup: GNode[]; turns: Turn[]; history: Message[]; memories?: Record<string, Message[]>; connection?: SavedConnection }
 
 function toFile(input: SessionInput, now: Date): SessionFile {
   return {
     format: SESSION_FORMAT, version: SESSION_VERSION, savedAt: now.toISOString(), name: input.name,
-    setup: input.setup, connection: input.connection, turns: input.turns, history: input.history,
+    setup: input.setup, connection: input.connection, turns: input.turns, history: input.history, memories: input.memories,
   }
 }
 
@@ -57,18 +57,19 @@ function checkSession(raw: unknown): SessionFile {
   if (!Array.isArray(setup) || !setup.every((n) => isObj(n) && typeof n.id === 'string' && typeof n.kind === 'string' && typeof n.x === 'number' && typeof n.y === 'number')) {
     throw new SessionError('The setup in this file is damaged.')
   }
-  if (!(setup as GNode[]).some((n) => n.kind === 'orch')) throw new SessionError('The setup in this file has no orchestrator.')
+  if (!(setup as GNode[]).some((n) => n.kind === 'user' || (n.kind as string) === 'orch')) throw new SessionError('The setup in this file has no Start.')
   const turns = raw.turns ?? []
   const history = raw.history ?? []
   if (!Array.isArray(turns) || !turns.every((t) => isObj(t) && typeof t.user === 'string' && Array.isArray(t.calls))) throw new SessionError('The turns in this file are damaged.')
   if (!Array.isArray(history)) throw new SessionError('The history in this file is damaged.')
+  const memories = isObj(raw.memories) && Object.values(raw.memories).every(Array.isArray) ? raw.memories as Record<string, Message[]> : undefined
   const conn = isObj(raw.connection) ? { ...raw.connection } as Record<string, unknown> : undefined
   if (conn) delete conn.apiKey
   return {
     format: SESSION_FORMAT, version: raw.version, savedAt: String(raw.savedAt ?? ''),
     name: typeof raw.name === 'string' && raw.name.trim() ? raw.name.slice(0, 120) : undefined,
     setup: setup as GNode[], connection: conn as SavedConnection | undefined,
-    turns: (turns as Turn[]).map((t) => ({ ...t, warnings: t.warnings ?? [] })), history: history as Message[],
+    turns: (turns as Turn[]).map((t) => ({ ...t, warnings: t.warnings ?? [] })), history: history as Message[], memories,
   }
 }
 

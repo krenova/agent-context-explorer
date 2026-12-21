@@ -1,14 +1,14 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { FLOW_KINDS, HOST_KINDS, isWorkflow, type NodeKind } from '../../engine/setup/types'
+import { FLOW_KINDS, HOST_KINDS, type NodeKind } from '../../engine/setup/types'
 import { PartDot, type PartId } from '../../shared/parts'
 import type { Architecture } from './useArchitecture'
 
 interface Part { kind: NodeKind; name: string; desc: string; part?: PartId }
 
 /** The parts, grouped by the job they do. The group names double as vocabulary for the lesson. */
-const GROUPS: { label: string; flowOnly?: boolean; parts: Part[] }[] = [
+const GROUPS: { label: string; parts: Part[] }[] = [
   {
-    label: 'Flow', flowOnly: true, parts: [
+    label: 'Flow', parts: [
       { kind: 'step', name: 'Agent node', desc: 'An agent; its output goes to the next node' },
       { kind: 'router', name: 'Router', desc: 'One small call picks the next node' },
       { kind: 'fork', name: 'Parallel', desc: 'Runs branches at the same time' },
@@ -38,21 +38,18 @@ export function AddMenu({ arch }: { arch: Architecture }) {
   const [q, setQ] = useState('')
   const [dragging, setDragging] = useState(false)
   const button = useRef<HTMLButtonElement>(null)
-  const flow = isWorkflow(arch.nodes)
   const hasEnd = arch.nodes.some((n) => n.kind === 'end')
 
-  // Where a part that attaches to something will go: the selected agent or step, else the orchestrator or first step.
+  // Where a part that attaches to something will go: the selected agent node or sub-agent, else the first agent node.
   const selected = arch.nodes.find((n) => n.id === arch.selectedId)
-  const host = selected && HOST_KINDS.includes(selected.kind) && (flow ? selected.kind !== 'orch' : true)
-    ? selected
-    : arch.nodes.find((n) => n.kind === (flow ? 'step' : 'orch'))
+  const host = selected && HOST_KINDS.includes(selected.kind) ? selected : arch.nodes.find((n) => n.kind === 'step')
 
   const groups = useMemo(() => {
     const t = q.trim().toLowerCase()
-    return GROUPS.filter((g) => flow || !g.flowOnly)
+    return GROUPS
       .map((g) => ({ ...g, parts: g.parts.filter((p) => !(p.kind === 'end' && hasEnd) && (!t || `${p.name} ${p.desc} ${g.label}`.toLowerCase().includes(t))) }))
       .filter((g) => g.parts.length)
-  }, [q, flow, hasEnd])
+  }, [q, hasEnd])
 
   const close = () => { setOpen(false); setQ(''); setDragging(false) }
   useEffect(() => {
@@ -69,7 +66,7 @@ export function AddMenu({ arch }: { arch: Architecture }) {
   }
   const where = (p: Part) => FLOW_KINDS.includes(p.kind)
     ? 'Stands on its own. Drag from its edge to draw arrows.'
-    : host ? `Adds to ${host.title}` : flow ? 'Add an agent node first' : 'Adds to the orchestrator'
+    : host ? `Adds to ${host.title}` : 'Add an agent node first'
   const first = groups[0]?.parts[0]
 
   return (
@@ -85,8 +82,8 @@ export function AddMenu({ arch }: { arch: Architecture }) {
             <input autoFocus={typeof window !== 'undefined' && window.matchMedia('(min-width: 768px)').matches} className="field" placeholder="Search parts" aria-label="Search parts" value={q} onChange={(e) => setQ(e.target.value)}
               onKeyDown={(e) => { if (e.key === 'Enter' && first) { e.preventDefault(); add(first.kind) } }} />
             <p className="px-1 text-xs text-zinc-500">
-              {host ? <>Parts that attach go to <b className="text-zinc-800 dark:text-zinc-200">{host.title}</b>. Select another {flow ? 'agent node or sub-agent' : 'agent'} to change it, or drag a part onto one.</>
-                : flow ? 'Add an agent node first: tools, skills and the like attach to one.' : 'Parts that attach go to the orchestrator.'}
+              {host ? <>Parts that attach go to <b className="text-zinc-800 dark:text-zinc-200">{host.title}</b>. Select another agent node or sub-agent to change it, or drag a part onto one.</>
+                : 'Add an agent node first: tools, skills and the like attach to one.'}
             </p>
             {groups.map((g) => (
               <div key={g.label} className="grid gap-0.5">

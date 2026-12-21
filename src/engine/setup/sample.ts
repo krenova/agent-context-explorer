@@ -1,11 +1,12 @@
 import type { GNode } from './types'
+import { unify } from './unify'
 
-/** The architecture shown the first time: an orchestrator with a Star Wars agent (real MCP server) and a maths agent. */
+/** An orchestrator (an agent node with sub-agents) with a Star Wars agent (real MCP server) and a maths agent. */
 export function sampleGraph(): GNode[] {
-  return [
+  return unify([
     { id: 'user', kind: 'user', title: 'User', desc: 'You, typing in the chat.', x: 40, y: 260 },
     {
-      id: 'orch', kind: 'orch', title: 'Orchestrator', desc: 'Receives your message and decides who should handle it.',
+      id: 'orch', kind: 'step', input: 'last', passOn: 'output', title: 'Orchestrator', desc: 'Receives your message and decides who should handle it.',
       body: 'You are the orchestrator in a teaching demo. Delegate Star Wars questions to the Star Wars agent and calculations to the Maths agent. Answer simple questions yourself. Use get_current_time for the date or time. Keep answers short.',
       x: 380, y: 260,
     },
@@ -32,5 +33,5 @@ export function sampleGraph(): GNode[] {
       parent: 'orch', x: 760, y: 360,
     },
     { id: 'T2', kind: 'tool', title: 'Calculator', desc: 'Arithmetic.', builtin: 'calculator', parent: 'A2', x: 1040, y: 360 },
-  ]
+  ])
 }

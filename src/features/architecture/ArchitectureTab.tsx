@@ -4,8 +4,8 @@ import {
 } from '@xyflow/react'
 import '@xyflow/react/dist/style.css'
 import { useEffect, useMemo, useState } from 'react'
-import { edgesOf, NODE_H, NODE_W, specFromGraph, usedNodeIds, validate } from '../../engine/setup/derive'
-import { HOST_KINDS, isWorkflow, type GNode, type NodeKind } from '../../engine/setup/types'
+import { edgesOf, hostSpec, NODE_H, NODE_W, usedNodeIds, validate } from '../../engine/setup/derive'
+import { HOST_KINDS, type GNode, type NodeKind } from '../../engine/setup/types'
 import { flowPathOf } from '../../engine/tracing/live'
 import type { Turn } from '../../engine/tracing/model'
 import type { ConnectionSettings } from '../connections/useConnection'
@@ -64,15 +64,14 @@ function Canvas({ arch, turn }: { arch: Architecture; turn: Turn | null }) {
   const rf = useReactFlow<ArchFlowNode>()
   const dark = useDark()
   const accent = useAccentHex()
-  const flow = isWorkflow(nodes)
   // Workflows: the nodes the selected turn went through, in order, from Start to End.
   const path = useMemo(() => {
-    if (!turn || !flow) return [] as string[]
+    if (!turn) return [] as string[]
     const start = nodes.find((n) => n.kind === 'user')?.id
     const end = nodes.find((n) => n.kind === 'end')?.id
     const mid = flowPathOf(turn.steps)
     return [...(start ? [start] : []), ...mid, ...(end && turn.stoppedBy === 'done' && mid.length ? [end] : [])]
-  }, [turn, flow, nodes])
+  }, [turn, nodes])
   // Arrows the turn took: from each node to the next one in the path. Parallel branches interleave, so also
   // every arrow out of a Parallel node to a branch that ran, and every arrow into a Join from a step that ran first.
   const hotPairs = useMemo(() => {
@@ -92,9 +91,9 @@ function Canvas({ arch, turn }: { arch: Architecture; turn: Turn | null }) {
     const order = path.flatMap((id, i) => (id === n.id && n.kind !== 'user' && n.kind !== 'end' ? [i] : []))
     return {
       id: n.id, type: 'arch', position: { x: n.x, y: n.y }, selected: n.id === selectedId,
-      data: { node: n, used: used.has(n.id), dim: !!turn && !used.has(n.id), flow, order },
+      data: { node: n, used: used.has(n.id), dim: !!turn && !used.has(n.id), flow: true, order },
     }
-  }), [nodes, selectedId, used, turn, flow, path])
+  }), [nodes, selectedId, used, turn, path])
 
   const flowEdges: Edge[] = useMemo(() => edgesOf(nodes).map((e) => {
     const a = nodes.find((n) => n.id === e.source)!
@@ -152,7 +151,7 @@ function Canvas({ arch, turn }: { arch: Architecture; turn: Turn | null }) {
   return (
     <ReactFlow<ArchFlowNode>
       nodes={flowNodes} edges={flowEdges} nodeTypes={nodeTypes} edgeTypes={edgeTypes} className={dark ? 'dark' : 'light'}
-      connectionMode={ConnectionMode.Loose} nodesConnectable={flow} elementsSelectable
+      connectionMode={ConnectionMode.Loose} nodesConnectable elementsSelectable
       onConnect={(c: Connection) => { if (c.source && c.target) arch.link(c.source, c.target) }}
       onInit={(inst) => setTimeout(() => fitDiagram(inst, false), 80)}
       minZoom={0.3} maxZoom={1.8} deleteKeyCode={null} proOptions={{ hideAttribution: true }}
@@ -188,7 +187,8 @@ function Inner({ arch, turn, onClearTurn, conn, library }: { arch: Architecture;
   const panel = usePanelWidth('ace-w-archpanel', 340, 260, 640)
   const selected = arch.nodes.find((n) => n.id === arch.selectedId) ?? null
   const problems = useMemo(() => validate(arch.nodes), [arch.nodes])
-  const spec = useMemo(() => specFromGraph(arch.nodes), [arch.nodes])
+  // Each agent node, with its sub-agents nested inside it: what the app builds the API calls from.
+  const spec = useMemo(() => arch.nodes.filter((n) => n.kind === 'step').map((n) => hostSpec(arch.nodes, n)), [arch.nodes])
   const refit = () => setTimeout(() => fitDiagram(rf), 80)
   // A different architecture was loaded (a session, a built-in one, a saved one): fit it on screen.
   // eslint-disable-next-line react-hooks/exhaustive-deps

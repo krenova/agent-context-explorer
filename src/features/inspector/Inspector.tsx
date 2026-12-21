@@ -1,7 +1,11 @@
 import { useState } from 'react'
 import { buildComponents, rawViews, summarize } from '../../engine/inspection/components'
 import type { Turn } from '../../engine/tracing/model'
+import type { CallRecord } from '../../engine/providers'
 import { PartDot, type PartId } from '../../shared/parts'
+
+/** A sub-agent's call (nested under the agent node that delegated), as opposed to an agent node's own call. */
+const isSub = (c: CallRecord) => !!c.meta?.parentRunId && !c.meta.parentRunId.startsWith('flow:')
 
 // Which part colour each kind of component gets (a small dot, see STYLE.md).
 const KIND_PART: Record<string, PartId> = { system: 'system', tools: 'tools', memory: 'memory', history: 'memory', user: 'user', knowledge: 'knowledge', tool: 'tools', response: 'response' }
@@ -108,10 +112,10 @@ export function Inspector({ turn, width, onClose }: { turn: Turn; width?: number
           <div className="label">API calls</div>
           {turn.calls.map((c, i) => (
             <button key={i} onClick={() => pick(i)}
-              style={c.meta?.parentRunId ? { marginLeft: 16, width: 'calc(100% - 16px)' } : undefined}
+              style={isSub(c) ? { marginLeft: 16, width: 'calc(100% - 16px)' } : undefined}
               className={`w-full rounded-lg border px-3 py-2 text-left ${i === callIdx ? 'border-indigo-500 bg-indigo-50 dark:bg-indigo-950/40' : 'border-zinc-200 hover:bg-zinc-50 dark:border-zinc-800 dark:hover:bg-zinc-800'}`}>
               <div className="text-sm font-semibold">
-                {c.meta?.parentRunId && <span className="mr-1 text-zinc-400">↳</span>}API call {i + 1}
+                {isSub(c) && <span className="mr-1 text-zinc-400">↳</span>}API call {i + 1}
                 {c.meta?.purpose === 'hook_judge' && <span className="ml-2 rounded bg-zinc-200 px-1.5 py-0.5 text-[10px] font-bold uppercase dark:bg-zinc-700">hook</span>}
                 {c.meta?.purpose === 'memory_summary' && <span className="ml-2 rounded bg-zinc-200 px-1.5 py-0.5 text-[10px] font-bold uppercase dark:bg-zinc-700">memory</span>}
                 {c.meta?.purpose === 'route' && <span className="ml-2 rounded bg-zinc-200 px-1.5 py-0.5 text-[10px] font-bold uppercase dark:bg-zinc-700">router</span>}
@@ -130,11 +134,11 @@ export function Inspector({ turn, width, onClose }: { turn: Turn; width?: number
             <div className="label">What was sent and received in call {callIdx + 1}{call.meta ? ` · ${call.meta.agentName}` : ''}</div>
             {call.meta?.parentToolCallId === 'step' ? (
               <p className="text-xs text-zinc-500">
-                An agent node in a workflow. Its message is what the workflow gave it: your message, the previous node's text, or its template. It does not know which nodes ran before it.
+                An agent node further along the flow. Its message is what the flow gave it: the previous node's text, the whole flow so far, or its template. It does not know which nodes ran before it.
               </p>
-            ) : call.meta?.parentRunId && (
+            ) : isSub(call) && call.meta && (
               <p className="text-xs text-zinc-500">
-                A sub-agent call, started by the orchestrator's tool call <code>{call.meta.parentToolCallId}</code>. The orchestrator never sees this call, only the sub-agent's final answer.
+                A sub-agent call, started by its agent node's tool call <code>{call.meta.parentToolCallId}</code>. The agent node never sees this call, only the sub-agent's final answer.
               </p>
             )}
             {comps.map((c) => (

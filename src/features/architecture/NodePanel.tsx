@@ -1,4 +1,4 @@
-import { DEFAULT_LIMITS, DEFAULT_MAX_STEPS, DEFAULT_RETRIES, DEFAULT_MEMORY, FLOW_KINDS, HOST_KINDS, LEAF_KINDS, VAR_NAME, isWorkflow, type FlowCond, type FlowLink, type GNode, type KbDoc, type LimitSettings, type MemorySettings } from '../../engine/setup/types'
+import { DEFAULT_LIMITS, DEFAULT_MAX_STEPS, DEFAULT_RETRIES, DEFAULT_MEMORY, FLOW_KINDS, HOST_KINDS, LEAF_KINDS, VAR_NAME, type FlowCond, type FlowLink, type GNode, type KbDoc, type LimitSettings, type MemorySettings } from '../../engine/setup/types'
 import { COND_LABEL } from '../../engine/setup/derive'
 import { BUILTIN_TOOLS } from '../../engine/tools/registry'
 import { OpenFile } from '../../shared/OpenFile'
@@ -9,7 +9,7 @@ import { Tip } from '../../shared/Tip'
 import { HookFields } from './HookFields'
 import type { ConnectionSettings } from '../connections/useConnection'
 
-const KIND_LABEL: Record<string, string> = { user: 'User', orch: 'Orchestrator', agent: 'Sub-agent', skill: 'Skill', tool: 'Tool', mcp: 'MCP server', kb: 'Knowledge base', hook: 'Hook', step: 'Agent node', router: 'Router', end: 'End', fork: 'Parallel', join: 'Join' }
+const KIND_LABEL: Record<string, string> = { user: 'Start', agent: 'Sub-agent', skill: 'Skill', tool: 'Tool', mcp: 'MCP server', kb: 'Knowledge base', hook: 'Hook', step: 'Agent node', router: 'Router', end: 'End', fork: 'Parallel', join: 'Join' }
 
 function Num({ value, min = 0, onChange }: { value: number; min?: number; onChange: (n: number) => void }) {
   return <input className="field" type="number" min={min} value={value} onChange={(e) => onChange(Math.max(min, parseInt(e.target.value, 10) || 0))} />
@@ -32,9 +32,9 @@ function MemoryLimits({ node, set }: { node: GNode; set: (p: Partial<GNode>) => 
   const isAgent = node.kind === 'agent'
   return (
     <>
-      {node.kind !== 'step' && <Section title="Memory" tip={TIPS.memory}>
+      <Section title="Memory" tip={TIPS.memory}>
         {isAgent && (
-          <Field label="Between tasks" tip={TIPS.betweenTasks} hint="The orchestrator hands this agent a task each time it delegates. Fresh means it starts empty every time.">
+          <Field label="Between tasks" tip={TIPS.betweenTasks} hint="Its agent node hands this agent a task each time it delegates. Fresh means it starts empty every time.">
             <select className="field" value={m.betweenTasks} onChange={(e) => setM({ betweenTasks: e.target.value as MemorySettings['betweenTasks'] })}>
               <option value="fresh">Start fresh every task</option>
               <option value="remember_last">Remember the last few tasks</option>
@@ -46,9 +46,10 @@ function MemoryLimits({ node, set }: { node: GNode; set: (p: Partial<GNode>) => 
         )}
         {!isAgent && (
           <>
-            <Field label="What the orchestrator remembers of the conversation" tip={TIPS.strategy} hint="Applied to the history before each turn. A tool call is never separated from its result.">
+            <Field label="What it remembers of earlier turns" tip={TIPS.strategy} hint="Its own earlier exchanges: what it received and everything it did, tool calls included. Applied before each run. A tool call is never separated from its result.">
               <select className="field" value={m.strategy} onChange={(e) => setM({ strategy: e.target.value as MemorySettings['strategy'] })}>
                 <option value="all">Everything</option>
+                <option value="none">Nothing: only this message</option>
                 <option value="last_n">Only the last few turns</option>
                 <option value="token_budget">As much as fits a token budget</option>
                 <option value="summarise">Summarise older turns (an extra model call)</option>
@@ -60,7 +61,7 @@ function MemoryLimits({ node, set }: { node: GNode; set: (p: Partial<GNode>) => 
             {m.strategy === 'token_budget' && <Field label="Token budget" tip={TIPS.tokenBudget} hint="Oldest turns are dropped first. The newest turn is always kept."><Num value={m.tokens} min={100} onChange={(n) => setM({ tokens: n })} /></Field>}
           </>
         )}
-      </Section>}
+      </Section>
       <Section title="Limits per run (0 = none)" tip={TIPS.limits}>
         <Field label="API calls" tip={TIPS.apiCalls} hint="Always applies. The run stops with a message when it is reached."><Num value={l.maxApiCalls} min={1} onChange={(n) => setL({ maxApiCalls: n })} /></Field>
         <Field label="Tool calls" tip={TIPS.toolCalls}><Num value={l.maxToolCalls} onChange={(n) => setL({ maxToolCalls: n })} /></Field>
@@ -168,10 +169,9 @@ function Docs({ node, set }: { node: GNode; set: (p: Partial<GNode>) => void }) 
 export function NodePanel({ arch, node, conn }: { arch: Architecture; node: GNode; conn?: ConnectionSettings }) {
   const { update, remove, nodes } = arch
   const set = (patch: Partial<GNode>) => update(node.id, patch)
-  const hosts = nodes.filter((n) => HOST_KINDS.includes(n.kind) && n.id !== node.id && (node.kind !== 'agent' || n.kind !== 'orch'))
+  const hosts = nodes.filter((n) => HOST_KINDS.includes(n.kind) && n.id !== node.id)
   const isHost = HOST_KINDS.includes(node.kind)
-  const fixed = node.kind === 'user' || node.kind === 'orch'
-  const flow = isWorkflow(nodes)
+  const fixed = node.kind === 'user'
 
   return (
     <div className="grid gap-4 p-4">
@@ -180,10 +180,9 @@ export function NodePanel({ arch, node, conn }: { arch: Architecture; node: GNod
         <div className="font-mono text-xs text-zinc-500">{node.id}</div>
       </div>
 
-      {node.kind === 'user' && !flow && <p className="text-sm text-zinc-500">This is you. Messages typed in the Conversation tab arrive at the orchestrator.</p>}
-      {node.kind === 'user' && flow && (
+      {node.kind === 'user' && (
         <>
-          <p className="text-sm text-zinc-500">Start: each message you type enters the workflow here, and the app follows the arrows. The app decides what runs next, not the model (except at a router).</p>
+          <p className="text-sm text-zinc-500">Start: each message you type enters here, and the app follows the arrows to End. The app decides what runs next, not the model (except at a router). With one agent node, that is all there is: your message goes to it, and its answer comes back to you.</p>
           <Field label="Most runs per message" tip={TIPS.maxSteps} hint="Loops are allowed. The run stops once agent nodes and routers have run this many times in all.">
             <Num value={node.maxSteps ?? DEFAULT_MAX_STEPS} min={1} onChange={(n) => set({ maxSteps: n })} />
           </Field>
@@ -191,7 +190,7 @@ export function NodePanel({ arch, node, conn }: { arch: Architecture; node: GNod
       )}
       {node.kind === 'fork' && <p className="text-sm text-zinc-500">Parallel: every arrow out starts at the same time, each with the same text. Watch the inspector: the branches' API calls overlap. A Join waits for all of them.</p>}
       {node.kind === 'join' && <p className="text-sm text-zinc-500">Join: waits until every branch has arrived, then passes on what they wrote, labelled by the last agent node of each branch.</p>}
-      {node.kind === 'end' && <p className="text-sm text-zinc-500">End: whatever arrives here is the answer you see in the chat. It is also what is kept in the conversation history for the next message.</p>}
+      {node.kind === 'end' && <p className="text-sm text-zinc-500">End: whatever arrives here is the answer you see in the chat. Every flow has one. For the next message, each agent node remembers its own earlier exchanges (see Memory in its panel).</p>}
 
       {node.kind !== 'user' && (
         <Field label={node.kind === 'tool' ? 'Label' : 'Name'} tip={node.kind === 'agent' ? TIPS.name : undefined}>
@@ -200,7 +199,7 @@ export function NodePanel({ arch, node, conn }: { arch: Architecture; node: GNod
       )}
 
       {node.kind === 'agent' && (
-        <Field label={flow ? 'Description its agent node sees' : 'Description the orchestrator sees'} tip={TIPS.agentDesc} hint={`This becomes the tool description. It decides when the ${flow ? 'agent node' : 'orchestrator'} delegates.`}>
+        <Field label="Description its agent node sees" tip={TIPS.agentDesc} hint="This becomes the tool description. It decides when the agent node delegates.">
           <textarea className="field min-h-16" value={node.desc} onChange={(e) => set({ desc: e.target.value })} />
         </Field>
       )}
@@ -217,7 +216,7 @@ export function NodePanel({ arch, node, conn }: { arch: Architecture; node: GNod
         </Field>
       )}
 
-      {node.kind === 'orch' && (
+      {node.kind === 'step' && (
         <label className="flex items-start gap-2 text-sm">
           <input type="checkbox" className="mt-1" checked={node.formatHint !== false} onChange={(e) => set({ formatHint: e.target.checked })} />
           <span>Ask for formatted replies<Tip label="About formatted replies">{TIPS.formatHint}</Tip>
@@ -246,12 +245,6 @@ export function NodePanel({ arch, node, conn }: { arch: Architecture; node: GNod
               <option value="input">What it received (it only decides the arrow)</option>
             </select>
           </Field>
-          <Field label="Earlier turns" tip={TIPS.sees} hint="Your earlier messages and the final answers, sent as history.">
-            <select className="field" value={node.sees ?? 'conversation'} onChange={(e) => set({ sees: e.target.value as 'conversation' | 'turn' })}>
-              <option value="conversation">Sees the earlier conversation</option>
-              <option value="turn">Sees only this turn</option>
-            </select>
-          </Field>
           <SaveAs node={node} set={set} />
         </Section>
       )}
@@ -259,7 +252,7 @@ export function NodePanel({ arch, node, conn }: { arch: Architecture; node: GNod
 
       {isHost && <MemoryLimits node={node} set={set} />}
 
-      {(node.kind === 'step' || node.kind === 'router' || node.kind === 'fork' || node.kind === 'join' || (node.kind === 'user' && flow)) && <Arrows node={node} nodes={nodes} set={set} />}
+      {(node.kind === 'step' || node.kind === 'router' || node.kind === 'fork' || node.kind === 'join' || node.kind === 'user') && <Arrows node={node} nodes={nodes} set={set} />}
 
       {node.kind === 'skill' && (
         <>
@@ -312,7 +305,7 @@ export function NodePanel({ arch, node, conn }: { arch: Architecture; node: GNod
 
       {node.kind === 'hook' && <HookFields node={node} set={set} conn={conn} />}
 
-      {(LEAF_KINDS.includes(node.kind) || (node.kind === 'agent' && flow)) && (
+      {(LEAF_KINDS.includes(node.kind) || node.kind === 'agent') && (
         <Field label="Belongs to" tip={TIPS.belongsTo} hint="Or drag the node onto another agent on the canvas.">
           <select className="field" value={node.parent ?? ''} onChange={(e) => set({ parent: e.target.value })}>
             {hosts.map((h) => <option key={h.id} value={h.id}>{h.title}</option>)}

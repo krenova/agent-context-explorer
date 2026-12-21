@@ -1,8 +1,7 @@
 import { useCallback, useRef, useState } from 'react'
-import { runAgent, type McpPool, type TaskMemory } from '../../engine/agents/build'
-import { prepareHistory } from '../../engine/agents/memory'
+import type { McpPool, TaskMemory } from '../../engine/agents/build'
 import type { CallRecord, Message } from '../../engine/providers'
-import { specFromGraph, workflowFromGraph } from '../../engine/setup/derive'
+import { workflowFromGraph } from '../../engine/setup/derive'
 import { runWorkflow } from '../../engine/agents/workflow'
 import type { GNode } from '../../engine/setup/types'
 import { applyLive, emptyLive, type LiveEvent, type LiveState } from '../../engine/tracing/live'
@@ -17,22 +16,23 @@ export interface Pending {
   live: LiveState
 }
 
-/** The live conversation: message history for the orchestrator and one Turn record per user message. */
+/** The live conversation: one Turn record per user message, the conversation itself, and each agent node's own memory. */
 export function useSession(settings: ConnectionSettings, graph: GNode[]) {
   const [turns, setTurns] = useState<Turn[]>([])
   const [pending, setPending] = useState<Pending | null>(null)
   const busy = pending !== null
-  /** The full history. A memory strategy trims a copy of it for each turn, so nothing is lost for the next one. */
+  /** The conversation: your messages and the final answers. */
   const history = useRef<Message[]>([])
+  /** Each agent node's full history, by node id. Its memory setting trims a copy for each run, so nothing is lost. */
+  const memories = useRef<Record<string, Message[]>>({})
   const mcpPool = useRef<McpPool>(new Map())
   const taskMemory = useRef<TaskMemory>(new Map())
   const abort = useRef<AbortController | null>(null)
 
   const send = useCallback(async (text: string) => {
     if (!text.trim() || busy) return
-    const spec = specFromGraph(graph)
-    const wf = spec ? null : workflowFromGraph(graph)
-    if (!spec && !wf) return
+    const wf = workflowFromGraph(graph)
+    if (!wf) return
     abort.current = new AbortController()
     const t0 = performance.now()
     const startedAt = Date.now()
@@ -53,40 +53,20 @@ export function useSession(settings: ConnectionSettings, graph: GNode[]) {
     const modelSettings = toModelSettings(settings)
     let turn: Turn
     try {
-      if (wf) {
-        // A workflow: the app walks the arrows. The history it keeps is your messages and the final answers.
-        const historyLen = history.current.length
-        const r = await runWorkflow(wf, {
-          conn, model, settings: modelSettings, signal: abort.current.signal,
-          mcpPool: mcpPool.current, taskMemory: taskMemory.current, onCall: (c) => calls.push(c), warnings, onEvent, runHookCode: runInSandbox,
-        }, { userText: text, history: history.current })
-        if (r.stoppedBy === 'done') history.current = [...history.current, ...r.messages]
-        turn = {
-          id: Date.now(), n: 0, user: text, output: r.stoppedBy === 'done' ? r.output : '', stoppedBy: r.stoppedBy, calls,
-          historyLen, durationMs: Math.round(performance.now() - t0), warnings,
-          error: r.stoppedBy === 'done' ? undefined : r.stoppedBy === 'limit' ? `Stopped because ${r.limitReason ?? 'a limit was reached'}.` : (r.limitReason ?? 'The workflow failed.'),
-        }
-      } else if (spec) {
-      const prep = await prepareHistory(history.current, spec.memory, { conn, model, settings: modelSettings, signal: abort.current.signal })
-      if (prep.summaryCall) {
-        prep.summaryCall.meta = { agentId: spec.id, agentName: spec.name, runId: `${spec.id}#memory`, historyLen: 0, purpose: 'memory_summary' }
-        calls.push(prep.summaryCall)
-      }
-      if (prep.note) onEvent({ type: 'memory', agent: spec.name, note: prep.note })
-      const historyLen = prep.messages.length
-      const r = await runAgent(spec, {
+      // The app walks the arrows from Start to End. Each agent node remembers its own earlier exchanges.
+      const first = wf.nodes[wf.nodes[wf.startId].node.next?.[0]?.to ?? '']?.node
+      const historyLen = first ? (memories.current[first.id]?.length ?? 0) : 0
+      const r = await runWorkflow(wf, {
         conn, model, settings: modelSettings, signal: abort.current.signal,
         mcpPool: mcpPool.current, taskMemory: taskMemory.current, onCall: (c) => calls.push(c), warnings, onEvent, runHookCode: runInSandbox,
-      }, { history: prep.messages, userText: text, memoryNote: prep.note })
-      // A failed turn is shown, but not added to the history the model sees.
-      if (r.stoppedBy !== 'error') history.current = [...history.current, ...r.messages.slice(historyLen)]
-      const error = r.stoppedBy === 'error' ? r.calls.at(-1)?.error?.message
-        : r.stoppedBy === 'limit' ? `Stopped because ${r.limitReason ?? 'a limit was reached'}.` : undefined
+      }, { userText: text, memories: memories.current })
+      // A failed turn is shown, but not added to what the agents remember.
+      if (r.stoppedBy === 'done') { history.current = [...history.current, ...r.messages]; memories.current = r.memories }
       turn = {
-        id: Date.now(), n: 0, user: text, output: r.output, stoppedBy: r.stoppedBy, calls,
-        historyLen, durationMs: Math.round(performance.now() - t0), error, warnings,
+        id: Date.now(), n: 0, user: text, output: r.stoppedBy === 'done' ? r.output : '', stoppedBy: r.stoppedBy, calls,
+        historyLen, durationMs: Math.round(performance.now() - t0), warnings,
+        error: r.stoppedBy === 'done' ? undefined : r.stoppedBy === 'limit' ? `Stopped because ${r.limitReason ?? 'a limit was reached'}.` : (r.limitReason ?? 'The run failed.'),
       }
-      } else throw new Error('Nothing to run.')
     } catch (e) {
       const stopped = (e as Error).name === 'AbortError'
       turn = {
@@ -103,9 +83,9 @@ export function useSession(settings: ConnectionSettings, graph: GNode[]) {
   }, [busy, settings, graph])
 
   const stop = () => abort.current?.abort()
-  const reset = () => { history.current = []; taskMemory.current = new Map(); setTurns([]) }
+  const reset = () => { history.current = []; memories.current = {}; taskMemory.current = new Map(); setTurns([]) }
   /** Replaces the conversation with one read from a session file. */
-  const load = (t: Turn[], h: Message[]) => { history.current = h; taskMemory.current = new Map(); setTurns(t) }
-  const snapshot = () => ({ turns, history: history.current })
+  const load = (t: Turn[], h: Message[], m: Record<string, Message[]> = {}) => { history.current = h; memories.current = m; taskMemory.current = new Map(); setTurns(t) }
+  const snapshot = () => ({ turns, history: history.current, memories: memories.current })
   return { turns, busy, pending, send, stop, reset, load, snapshot }
 }
