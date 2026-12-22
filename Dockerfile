@@ -16,6 +16,9 @@ COPY . .
 ARG BASE_PATH=/
 ENV BASE_PATH=$BASE_PATH
 RUN npm run build
+# Files copied from public/ keep their permissions from the source folder (cloud-synced folders such as
+# OneDrive can make them readable by the owner only), and nginx would then answer 403. Make everything readable.
+RUN chmod -R a+rX dist
 
 FROM nginx:1.27-alpine
 COPY nginx.conf /etc/nginx/conf.d/default.conf
